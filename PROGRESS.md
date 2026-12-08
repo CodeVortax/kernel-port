@@ -17,12 +17,68 @@ Current date (UTC): **2026-12-08**
 | S1 | Identify board variant from stock dump | **DONE** | `ums9230_hulk`, dtbo idx 0 |
 | S2 | Live device facts (panel, RAM, touch, boot state) | **DONE** | all Q1–Q4 answered, read-only |
 | M1 | 7.1 arm64 `defconfig` builds clean | **TODO** | needs x86_64 host + AOSP clang |
-| M2a | `ums9230.dtsi` + board DTS in 7.1 | **TODO** | port from vendor `ums9230/ums9230.dtsi` (1444 L) |
-| M2b | Clock driver `ums9230-clk.c` → 7.1 | **TODO** | vendor file is 2435 L; `ums512-clk.c` is template |
+| M2a | `ums9230.dtsi` + board DTS in 7.1 | **DONE** | `5bbb8c59`, dtc-clean; SoC skeleton + hulk board |
+| M2b | Clock driver `ums9230-clk.c` → 7.1 | **WIP** | `2decf47f` driver + 371-ID binding ported; needs host compile + clock nodes in DTS |
 | M2c | Pinctrl `qogirl6` → 7.1 | **TODO** | vendor file is 976 L |
 | M3 | First hardware boot (blind) | **TODO** | blocked on M1–M2 |
 | M4 | Peripherals (pmic→reg→sdhci→usb→display→touch) | **TODO** | SC2730 already upstream |
 | M5 | Vendor blobs (camera/modem/WCN/GPU) | **BLOCKED** | 5.15 GKI ABI, out of scope |
+
+---
+
+## 2026-12-08 — session 4: M2a done, M2b ported, docs de-staled
+
+### Done
+
+- **Docs fixed** (they had drifted from reality):
+  - `README.md` claimed the vendor clones were sparse with a short path list. They are not —
+    `git sparse-checkout list` says "this worktree is not sparse", `vendor-kernel-5.15` is
+    1.5 GB and `vendor-dt-modules-5.15` is 150 MB. Only `mainline-7.1` (211 MB) is sparse, and
+    the documented path list was missing `drivers/mfd`, `drivers/regulator`, `drivers/rtc`.
+    Replaced with a verified table + how to tell.
+  - `docs/PORTING-PLAN.md` §1/§4 still described M0 as a future action and M1 as next.
+    Refreshed; also dropped the stale `ufs` stage from the M4 chain (SoC has no UFS).
+- **M2a committed** `5bbb8c59` on `rmx3830/linux-7.1`:
+  - `arch/arm64/boot/dts/sprd/ums9230.dtsi` — CPU topology (6×A55 + 2×A75, `cpu-map`),
+    idle states, PSCI, arch timer, per-cluster PMU (`cortex-a55-pmu`/`cortex-a75-pmu` with
+    `interrupt-affinity`), GIC-v3 @ `0x10000000`, UART0/1/2 @ `0x200a/b/c0000`, `ext_26m`/`ext_32k`.
+  - `arch/arm64/boot/dts/sprd/ums9230-hulk.dts` — 4 GB @ `0x80000000`, `stdout-path`
+    `serial1:921600n8`, ramoops @ `0xfff80000` (256 KB, 32 KB record/console/pmsg).
+  - `Documentation/devicetree/bindings/arm/sprd/sprd.yaml` — `sprd,ums9230-hulk` + `sprd,ums9230`.
+  - Makefile entry `ums9230-hulk.dtb`.
+  - Verified: `cpp` + `dtc` compile clean (no default-check warnings), YAML parses.
+- **M2b ported** `2decf47f`: `drivers/clk/sprd/ums9230-clk.c` (2194 L), Kconfig
+  `SPRD_UMS9230_CLK`, Makefile, and `include/dt-bindings/clock/sprd,ums9230-clk.h` (371 IDs).
+  The API delta was derived by diffing the **vendor vs mainline `ums512-clk.c`** rather than
+  guessed; see `DEVICE-FACTS.md` for the table. Mechanically transformed with a script, then
+  hand-checked.
+
+### Verified statically (no cross toolchain here — this is not a compile test)
+
+- `dtc` accepts the board DT; the roundtrip shows the expected paths/values.
+- `ums9230-clk.c`: braces and parens balance; the three PLL factor arrays have exactly
+  `PLL_FACT_MAX` (11) entries; **299/299** sprd macro call sites match the 7.1 macro arities;
+  all **15** clock descriptors are reachable from `of_match`; all 356 real `CLK_*` IDs used by
+  the driver are defined in the binding header.
+
+### WIP / known gaps
+
+- `ums9230-clk.c` has **not been compiled** (M1 blocker). Expect ordinary build fallout.
+- The clock driver cannot probe yet: the DTS has no clock-controller nodes, and adding them
+  needs the `glbreg`/syscon nodes from the vendor `glbreg.dtsi`. That is the next commit.
+- **Reset support is missing by design**: mainline `struct sprd_clk_desc` has no reset fields,
+  `drivers/clk/sprd/` has no `reset.c`, and `drivers/reset/` has **no Unisoc driver at all**.
+  Reset consumers (`resets = <&apapb_gate ...>`) will need a separate port.
+- Memory node is declared as 4 GB from `MemTotal`, but the live `/proc/device-tree/memory@80000000/reg`
+  was never read (the stock DT says 8 GB and the bootloader may patch it). Now Q6.
+
+### Next actions
+
+1. Add the clock-controller/syscon nodes to `ums9230.dtsi` (from vendor `glbreg.dtsi`), so
+   the ported clock driver actually probes.
+2. M2c: port `pinctrl-sprd-qogirl6.c` (976 L) + its binding.
+3. M1 on an x86_64 host — this is now the gate on everything: two un-compiled commits.
+4. Q5/Q6 root reads from the user (below).
 
 ---
 
@@ -138,5 +194,6 @@ Current date (UTC): **2026-12-08**
 | ~~Q3~~ | ~~eMMC or UFS?~~ **ANSWERED: eMMC** (`mmcblk0`, `sdhci-sprd`, no `drivers/ufs`) | — |
 | ~~Q4~~ | ~~RAM size?~~ **ANSWERED: 4 GB** (`MemTotal` 3,851,880 kB) | — |
 | Q5 | Which `dmesg`/`sysdump` details does root reveal (clocks, DSI PHY, PMIC rails)? | M2 tuning — user must run `!` commands |
+| Q6 | What does `/proc/device-tree/memory@80000000/reg` say on the live device? (stock DT says 8 GB, `MemTotal` says 4 GB; our DTS assumes 4 GB at `0x80000000`) | M2a correctness / M3 |
 
-Resolve Q1/Q3/Q4 from the device (`getprop`, `/proc/device-tree`, `dmesg`) — see `AGENTS.md`.
+Resolve Q5/Q6 from the device (`dmesg`, `/proc/device-tree`) — see `AGENTS.md`.

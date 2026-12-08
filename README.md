@@ -31,31 +31,36 @@ Both vendor forks already existed on the account, so they were reused rather tha
 `realme` and `upstream` remotes have push URLs set to `DISABLE` on purpose — pushes can only
 reach your own forks.
 
-## Clones are sparse (on purpose)
+## Working-tree sizes (sparse state)
 
-The vendor repo is ~3 GB of history and this link is very slow, so the clones are:
+All three repos were cloned `--depth 1 --single-branch --filter=blob:none`. Current state
+(checked 2026-12-08):
+
+| Repo | Sparse? | Size on disk | Notes |
+|---|---|---|---|
+| `vendor-kernel-5.15` | **no** | 1.5 GB | full working tree; sparse filter was disabled during session 2 so all of `drivers/**` is local |
+| `vendor-dt-modules-5.15` | **no** | 150 MB | full working tree |
+| `mainline-7.1` | **yes** | 211 MB | see paths below |
+
+So for the vendor trees, `git show HEAD:path` is **not** needed — any file can be opened
+directly. If a path ever looks missing, check `git -C <repo> sparse-checkout list` (a
+"this worktree is not sparse" answer means everything is checked out).
+
+`mainline-7.1` is the only sparse tree:
 
 ```
---depth 1 --single-branch --filter=blob:none --sparse
+arch/arm64  drivers/clk  drivers/mfd  drivers/pinctrl  drivers/regulator
+drivers/rtc  drivers/soc  include  scripts
 ```
 
-`vendor-kernel-5.15` currently checks out only:
-
-```
-arch/arm64  drivers/unisoc_platform  drivers/soc  drivers/clk/sprd
-drivers/pinctrl/sprd  drivers/mfd  include  scripts
-```
-
-To widen it later (git fetches only the new blobs):
+To widen it (git fetches only the new blobs):
 
 ```sh
-cd vendor-kernel-5.15
-git sparse-checkout add drivers/gpu drivers/mmc drivers/regulator drivers/usb
-# or go back to a full working tree (large download):
+cd mainline-7.1
+git sparse-checkout add drivers/mmc drivers/usb Documentation
+# or go back to a full working tree (large download, slower on this link):
 git sparse-checkout disable
 ```
-
-`mainline-7.1` is sparse too: `arch/arm64 drivers/soc drivers/clk drivers/pinctrl include scripts`.
 
 ## Read next
 

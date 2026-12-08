@@ -105,6 +105,39 @@ stops one generation short of this phone:
   sc2730 support is also in `drivers/rtc`, `drivers/regulator`, `drivers/iio/adc`, `drivers/nvmem`.
   This is the single biggest piece of good news: **the PMIC block is already upstream.**
 
+## What this port adds (branch `rmx3830/linux-7.1`)
+
+Kept separate from the upstream inventory above, because these are our commits and they are
+**not** upstream:
+
+| Commit | Adds |
+|---|---|
+| `5bbb8c59` | `arch/arm64/boot/dts/sprd/ums9230.dtsi`, `ums9230-hulk.dts`, Makefile entry, `sprd,ums9230-hulk` in `sprd.yaml` |
+| `2decf47f` | `drivers/clk/sprd/ums9230-clk.c`, `SPRD_UMS9230_CLK`, `include/dt-bindings/clock/sprd,ums9230-clk.h` (371 IDs) |
+
+### 5.15 → 7.1 clock API delta
+
+Derived by diffing the vendor and mainline `ums512-clk.c` — the same driver family at the
+same vendor vintage, so the diff isolates the API drift exactly:
+
+| 5.15 vendor | 7.1 mainline | Effect on the port |
+|---|---|---|
+| `struct sprd_clk_desc` has `resets`/`num_resets` | fields gone | eight `sprd_reset_map` tables dropped; no reset controller registered |
+| `struct freq_table { ibias, max_freq, vco_sel }` | `const u64 itable[]`, `itable[0]` = item count, index == ibias | three tables re-encoded with padding zeros so `pll_get_ibias()` returns the vendor ibias |
+| `PLL_FACT_MAX` includes `refdiv`, `vco_sel` | both removed (`PLL_FACT_MAX` = 11) | two initializer lines removed from each of the three PLL factor arrays |
+| `SPRD_GATE_NON_AON` passed for mm/gpu gates | `0` passed instead | 23 call sites changed |
+| `sprd_clk_regmap_init()` returns void | returns `int` | probe() now propagates the error |
+| `of_device.h`, `"GPL v2"` | `mod_devicetable.h`, `"GPL"` | include/licence swap |
+
+The `composite.h` delta (an added `_doffset` argument to `SPRD_COMP_CLK_DATA_OFFSET`) does
+**not** affect this SoC — the driver never uses that macro.
+
+### No Unisoc reset driver in mainline
+
+`drivers/clk/sprd/` has no `reset.c`/`reset.h` (vendor-only), and `drivers/reset/` has no
+Unisoc/Spreadtrum driver either. So `resets = <&apapb_gate RESET_...>` phandles cannot work on
+7.1 until someone ports the vendor `drivers/clk/sprd/reset.c` into `drivers/reset/`.
+
 ## Hard realities for this device
 
 1. **GKI ABI does not survive the jump.** Vendor `.ko` modules are built against the 5.15 KMI.

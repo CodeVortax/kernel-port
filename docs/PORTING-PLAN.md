@@ -20,13 +20,17 @@ What already works in our favour: the whole **SC2730 PMIC family** (mfd, rtc, re
 nvmem) is upstream, and mainline already supports the previous-generation Unisoc SoCs
 (`ums512`, `ums9620`, `sc9863a`), which are the reference implementations to copy from.
 
-## 1. What is already done (this session)
+## 1. What is already done
 
-- `~/kernel-port` created, three sparse clones in place (vendor kernel, vendor DT/modules,
+- `~/kernel-port` created, three clones in place (vendor kernel, vendor DT/modules,
   mainline 7.1.13).
 - Forks on CodeVortax confirmed/created; remotes wired so upstream sources are fetch-only.
 - `rmx3830/linux-7.1` branch created on top of `linux-7.1.y` (7.1.13).
 - Upstream sync helper (`scripts/sync-upstream.sh`) and build helper (`scripts/build.sh`).
+- **M0/S1 done** — board is `ums9230-hulk` (from `vendor_boot.img` bootconfig).
+- **S2 done** — live device inspected read-only: panel, RAM, storage, bootloader state,
+  ramoops region all recorded in `DEVICE-FACTS.md`.
+- Merged hulk DT generated at `work/board-hulk.dts` (`scripts/merge-dts.sh`).
 
 ## 2. Milestones
 
@@ -101,8 +105,10 @@ compile+DTS-validation only, see M3 for hardware proof).
 
 ### M4 — Peripheral bring-up, in dependency order
 
-`clk` → `pinctrl` → `pmic (sc2730 spmi)` → `regulators` → `mmc/sdhci-sprd` → `ufs`(if used) →
+`clk` → `pinctrl` → `pmic (sc2730 spmi)` → `regulators` → `mmc/sdhci-sprd` →
 `usb dwc3` → `thermal` → `display (sprd DRM)` → `touch` → `wifi (wcn)`.
+
+(No UFS stage: this SoC has no UFS controller, storage is eMMC only — see `DEVICE-FACTS.md`.)
 
 Each item is a separate small port from `vendor-kernel-5.15` with upstream style. Track them as
 separate commits on `rmx3830/linux-7.1` so the branch stays bisectable.
@@ -130,7 +136,11 @@ Keep vendor sources untouched on their `realme/ums9230_v_15.0` branch — they a
 
 ## 4. Immediate next actions
 
-1. Do M0 on the phone and record the board variant.
-2. Run M1 on a Linux laptop with Android's prebuilt clang (`AOSP clang-r5xx`), confirm Image builds.
-3. Then start M2 with the clock driver — it is the single highest-value file to port, and
-   `ums512-clk.c` in mainline is a close template.
+Updated 2026-12-08 (session 4): M0/S1/S2 done, M2a committed, M2b ported but unbuilt.
+
+1. **M2b follow-up:** add the clock-controller + syscon nodes to `ums9230.dtsi` (from the
+   vendor `ums9230/glbreg.dtsi`), otherwise the ported clock driver never probes.
+2. **M2c:** port `pinctrl-sprd-qogirl6.c` (976 L) and its binding.
+3. **M1 on an x86_64 laptop** — now the gate on everything: two commits are un-compiled.
+4. **Q5/Q6 (optional, user-run `!` commands):** root `dmesg`/`clk_summary`/`lsmod`, and the
+   live `/memory` reg, to confirm the 4 GB assumption.
