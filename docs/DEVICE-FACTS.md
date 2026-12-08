@@ -38,8 +38,12 @@ After extracting it (`dd skip=64 count=134767`) `dtc` gives:
 model = "Spreadtrum UMS9230 1H10 SoC";
 compatible = "sprd,ums9230";
 sprd,sc-id = "ums9230 1000 1000";      /* base/1H10 DT, overlay applied later */
-memory@80000000 { reg = <0x0 0x80000000 0x2 0x0>; };
+memory@80000000 { reg = <0x0 0x80000000 0x2 0x0>; };   /* nominal 8 GB */
 ```
+
+**The stock DT's 8 GB is nominal only.** The live kernel reports a different `reg`
+(see "SoC and memory" below); the bootloader trims `/memory`, and mainline has no
+such fixup, so the board DTS must carry the trimmed value.
 
 The Realme-specific board file in the vendor tree is
 `vendor-kernel-5.15/arch/arm64/boot/dts/sprd/ums9230-hulk-overlay.dts` (790 lines):
@@ -207,7 +211,7 @@ Linux localhost 5.15.178-android13-8-gabf75819a85e-ab569
 | compatible | `sprd,ums9230`, `sprd,sc-id = "ums9230 1000 1000"` |
 | cpuinfo hardware | `Unisoc UMS9230H` |
 | Serial | `37794823930722` |
-| RAM | `MemTotal` 3,851,880 kB → **4 GB variant** (Q4 answered) |
+| RAM | `MemTotal` 3,851,880 kB; live `reg = <0x0 0x80000000 0x0 0xfffff000>` → **4 GiB, top 4 KiB excluded** (Q4 + Q6 answered) |
 
 ### Bootloader state (Q2 answered — good news)
 
@@ -227,6 +231,9 @@ The kernel's live panel node is the authority, not the overlay:
 ```
 /sys/class/display/panel0/of_node -> /sys/firmware/devicetree/base/lcds/lcd_ft8057p_s_ld_mipi_hd
 resolution 720x1600, 4 lanes, pixel_clock 168000000, max_fps 90
+panel_fps 60.22, screen_size 71mm x 156mm
+hporch: hfp=172 hbp=32 hsync=8      vporch: vfp=1349 vbp=34 vsync=10
+esd_check_enable=1 mode=1 period=2000, reg 0x0a, expected 0x9c
 ```
 
 **Panel = `lcd_ft8057p_s_ld_mipi_hd`** (FocalTech FT8057P-S). Board bootargs confirm it:
@@ -258,6 +265,12 @@ container: `omnivision_tcm-modules`, `chipone-tddi-modules`, `himax_mmi-modules`
   `earlycon console=ttyS1,921600n8 loop.max_part=7 loglevel=1 kpti=0 init=/init
    root=/dev/ram0 rw swiotlb=1 rcu_nocbs=0-7 kvm-arm.mode=none`
   → **UART is ttyS1 @ 921600**; `root=/dev/ram0` (generic ramdisk boot).
+- **Memory (Q6, verified on-device 2026-12-08):** the live
+  `/proc/device-tree/memory@80000000/reg` is `<0x0 0x80000000 0x0 0xfffff000>` — 4 GiB
+  starting at `0x80000000` with the **top 4 KiB excluded**. Read with
+  `od -An -tx4` (little-endian `od` vs big-endian DT cells, so each word is byte-swapped).
+  Cross-check: 4 GiB − `MemTotal` 3,851,880 KiB = ~334 MB reserved, which matches
+  CMA 48 MB + TOS + logo 20 MB + modem.
 - **ramoops/pstore: `0xfff80000`, size 256 KB** (`0x40000`), console/pmsg/record each 32 KB.
   This is the only crash channel available (no UART pads) — must be carried into the 7.1 DTS.
 - `logobuffer@9e000000`: `0x9caa8000` length `0x13d8000` (≈20 MB) — boot logo framebuffer;
@@ -266,11 +279,32 @@ container: `omnivision_tcm-modules`, `chipone-tddi-modules`, `himax_mmi-modules`
 - Storage: **eMMC** `mmcblk0` + `mmcblk0boot0/1`; `by-name` map available
   (`boot_a` = `mmcblk0p36`, `avbmeta_rs_a/b` = p67/p68, …).
 
-### Tried and blocked
+### Thermal zones (live: 23 zones)
 
-`su -c "id"` is refused by this agent's permission mode ("administrator rights"), so any
-root-only read (full `dmesg`, `sysdump`, deeper `/proc` internals) must be run by the user via
-`!command`. Everything above came from unprivileged reads.
+| zones | names |
+|---|---|
+| CPU | `ap-thmzone`, `soc-thmzone`, `cputop0-tzone0`, `cputop1-thmzone`, `ank0-tzone1`, `ank1..ank5-thmzone`, `prometheus6/7-thmzone` |
+| board | `skin-thmzone`, `board-thmzone`, `chg-thmzone`, `pa-thmzone`, `gpu-thmzone` |
+| sensor | `osctsen-thmzone`, `outtsen-thmzone` |
+| policy | `sprd_bcl`, `bcl-thmzone` |
+| power | `sc27xx-fgu` (fuel gauge), `battery` |
+
+The `ank*` / `prometheus*` names are Unisoc's per-cluster/DVFS sensors — they need the
+vendor `sprd_bcl`/thermal driver, so a 7.1 port will expose far fewer zones initially.
+
+### Root access, debugfs, and dmesg (verified 2026-12-08)
+
+- **Root works when the user runs the command.** `su -c true` succeeds from Termux, so
+  `scripts/collect-device-facts.sh` gets full root output when the user invokes it.
+  This agent's own shell cannot escalate (Termux permission mode), so root-only reads must
+  be run by the user via `!command`.
+- **`/proc/cmdline` is root-only on this ROM** — unprivileged `cat` returns EACCES.
+- **`debugfs` is not mounted by init.** `/sys/kernel/debug/clk/clk_summary` and
+  `.../regulator/regulator_summary` do not exist until
+  `mount -t debugfs debugfs /sys/kernel/debug`. The v2 collector performs that mount.
+- **The dmesg ring buffer has wrapped**: the sample had ~19 h uptime and the oldest line
+  was already at 68,000 s, so all boot-time messages were gone. Boot-time facts must come
+  from the stock DTB / `bootconfig`, never from dmesg on a long-running phone.
 
 ## Toolchain reality in this workspace
 

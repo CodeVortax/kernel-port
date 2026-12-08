@@ -16,7 +16,7 @@ Current date (UTC): **2026-12-08**
 | S0 | Workspace, clones, forks, remotes | **DONE** | sparse clones + wired upstreams |
 | S1 | Identify board variant from stock dump | **DONE** | `ums9230_hulk`, dtbo idx 0 |
 | S2 | Live device facts (panel, RAM, touch, boot state) | **DONE** | all Q1–Q4 answered, read-only |
-| M1 | 7.1 arm64 `defconfig` builds clean | **TODO** | needs x86_64 host + AOSP clang |
+| M1 | 7.1 arm64 `defconfig` builds clean | **WIP** | CI on GitHub Actions (`ubuntu-24.04`, LLVM=1); first run failed on my make target only, retrying |
 | M2a | `ums9230.dtsi` + board DTS in 7.1 | **DONE** | `5bbb8c59`, dtc-clean; SoC skeleton + hulk board |
 | M2b | Clock driver `ums9230-clk.c` → 7.1 | **WIP** | `2decf47f` driver + 371-ID binding ported; needs host compile + clock nodes in DTS |
 | M2c | Pinctrl `qogirl6` → 7.1 | **TODO** | vendor file is 976 L |
@@ -26,7 +26,56 @@ Current date (UTC): **2026-12-08**
 
 ---
 
-## 2026-12-08 — session 4: M2a done, M2b ported, docs de-staled
+## 2026-12-08 — session 5: CI wired up, Q6 answered, memory node corrected
+
+### Done
+
+- **Pushed to the fork** `origin` = `CodeVortax/linux`, branch `rmx3830/linux-7.1`
+  (3 commits: M2a, M2b, CI). The clone is shallow + blob-filtered, but the push worked
+  because the base commit already exists on the remote — only the new objects were sent.
+- **CI added** `.github/workflows/build-ums9230.yml`:
+  `ubuntu-24.04`, distro clang + lld, `make ARCH=arm64 LLVM=1`; `defconfig` +
+  `ARCH_SPRD`/`SPRD_UMS9230_CLK`/`SERIAL_SPRD(_CONSOLE)`/pstore; **`WERROR` off** so real
+  compile errors are not hidden behind unrelated warnings; uploads `Image`, the dtb,
+  `build.log` and `.config`.
+  - Note: the kernel's own `.gitignore` starts with `.*`, so `.github/` is ignored and the
+    workflow had to be `git add -f`'d.
+  - **First run (48074218524) failed at 2m24s — my bug, not the code**: a single dtb path
+    passed as a make goal is re-prefixed by kbuild's `subdir-y` recursion, giving
+    `No rule to make target 'arch/arm64/boot/dts/arch/arm64/boot/dts/sprd/ums9230-hulk.dtb'`.
+    Switched to `dtbs`. Toolchain + config steps were fine and `dtc` had already built.
+- **`scripts/collect-device-facts.sh`** created (v1) and run by the user → 262 lines of
+  facts in `work/device-facts.txt`. It is read-only: no partition writes, no reboot.
+  v2 written after the run: root `/proc/cmdline`, mounts `debugfs` for `clk_summary`, and
+  drops the 5-second mmc/charger spam that drowned the first `dmesg` grep.
+- **Q6 answered and the DTS corrected.** Live
+  `/proc/device-tree/memory@80000000/reg` = `<0x0 0x80000000 0x0 0xfffff000>`
+  (od prints little-endian, DT cells are big-endian — each word is byte-swapped).
+  So: 4 GiB at `0x80000000` with the **top 4 KiB excluded**; the stock DT's 8 GB is
+  nominal. `ums9230-hulk.dts` now declares `0xfffff000` instead of `0x1_00000000`, with the
+  derivation in a comment. `dtc` re-checked clean.
+- **Facts added to `DEVICE-FACTS.md`**: live memory reg, 23 thermal zones, panel porch
+  timings (hfp/hbp/hsync 172/32/8, vfp/vbp/vsync 1349/34/10, `panel_fps` 60.22), and a
+  corrected "root access / debugfs / dmesg" section (the old text claimed `su` never works).
+
+### What the device run proved (and disproved)
+
+- `su` **works** when the *user* runs it. The earlier "root is blocked" note was wrong for
+  user-run commands — only this agent's own shell cannot escalate.
+- `debugfs` is **not mounted** by init, so `clk_summary`/`regulator_summary` were absent,
+  not denied.
+- The dmesg ring had already wrapped (~19 h uptime), so **no boot-time messages can be
+  recovered** on a running phone. Boot facts must come from the stock DTB/bootconfig.
+
+### Next
+
+1. Re-run CI after the `dtbs` fix → this is the real M1 verdict and the first compile of
+   `ums9230-clk.c`.
+2. User re-runs `bash scripts/collect-device-facts.sh` (v2) to capture `clk_summary` and
+   validate the ported PLL factor tables against the live rates.
+3. Then add clock-controller + `syscon` (`glbreg`) nodes to `ums9230.dtsi` so the driver
+   can actually probe.
+
 
 ### Done
 
@@ -193,7 +242,8 @@ Current date (UTC): **2026-12-08**
 | ~~Q2~~ | ~~Bootloader unlocked?~~ **ANSWERED: yes** — `verifiedbootstate=orange`, `flash.locked=0`, `veritymode=disabled` | — |
 | ~~Q3~~ | ~~eMMC or UFS?~~ **ANSWERED: eMMC** (`mmcblk0`, `sdhci-sprd`, no `drivers/ufs`) | — |
 | ~~Q4~~ | ~~RAM size?~~ **ANSWERED: 4 GB** (`MemTotal` 3,851,880 kB) | — |
-| Q5 | Which `dmesg`/`sysdump` details does root reveal (clocks, DSI PHY, PMIC rails)? | M2 tuning — user must run `!` commands |
-| Q6 | What does `/proc/device-tree/memory@80000000/reg` say on the live device? (stock DT says 8 GB, `MemTotal` says 4 GB; our DTS assumes 4 GB at `0x80000000`) | M2a correctness / M3 |
+| ~~Q6~~ | ~~What does `/proc/device-tree/memory@80000000/reg` say on the live device?~~ **ANSWERED: `<0x0 0x80000000 0x0 0xfffff000>`** — 4 GiB at `0x80000000`, top 4 KiB excluded. The stock DT's 8 GB is nominal; the bootloader trims it. DTS patched to match. | — |
+| Q5 | Root allows `dmesg`/`lsmod`/`/proc/cmdline`, but **`debugfs` is unmounted** and the **dmesg ring has wrapped** (19 h uptime). Remaining: actual `clk_summary` / `regulator_summary` contents. | M2b validation — `scripts/collect-device-facts.sh` v2 mounts debugfs; needs one more user run |
+| Q7 | Does the bootloader patch our 7.1 DTS `/memory` node, or only the stock one? (Determines whether the DTS value matters at all on real hardware.) | M3 — only answerable by booting |
 
-Resolve Q5/Q6 from the device (`dmesg`, `/proc/device-tree`) — see `AGENTS.md`.
+Resolve Q5/Q7 from the device / first boot — see `AGENTS.md`.
