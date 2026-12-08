@@ -49,6 +49,10 @@ While CI validated the M2c pinctrl run (green), started the M3 head start.
   `sc2730-regulator.c` — `static int sc2730_regulator_remove()` vs 7.1's
   `void (*remove)(struct platform_device *)`. Fixed in `e427e327`.
   Next run must go green and compile the object.
+- The push of the fix commit (`e427e327`) did **not** trigger a new run because
+  the workflow `paths` filter did not include `drivers/regulator/**` or
+  `drivers/pinctrl/sprd/**`. Added both to the filter (`8cda2bac`); run
+  `48140238610` is building with the fix now.
 
 ### Next
 
