@@ -45,6 +45,10 @@ While CI validated the M2c pinctrl run (green), started the M3 head start.
   `.config` because its Kconfig `depends on MFD_SC27XX_PMIC || COMPILE_TEST` was
   unmet. Fixed by enabling `MFD_SC27XX_PMIC` in the workflow. New run on
   `5c847053` must now show `CC drivers/regulator/sc2730-regulator.o`.
+- CI run on `5c847053` (after enabling the MFD): **failed** in the new
+  `sc2730-regulator.c` — `static int sc2730_regulator_remove()` vs 7.1's
+  `void (*remove)(struct platform_device *)`. Fixed in `e427e327`.
+  Next run must go green and compile the object.
 
 ### Next
 
