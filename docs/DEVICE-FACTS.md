@@ -302,9 +302,36 @@ vendor `sprd_bcl`/thermal driver, so a 7.1 port will expose far fewer zones init
 - **`debugfs` is not mounted by init.** `/sys/kernel/debug/clk/clk_summary` and
   `.../regulator/regulator_summary` do not exist until
   `mount -t debugfs debugfs /sys/kernel/debug`. The v2 collector performs that mount.
-- **The dmesg ring buffer has wrapped**: the sample had ~19 h uptime and the oldest line
-  was already at 68,000 s, so all boot-time messages were gone. Boot-time facts must come
-  from the stock DTB / `bootconfig`, never from dmesg on a long-running phone.
+- **The dmesg ring is tiny**: measured twice — the oldest surviving line was at 68,000 s
+  (long-running boot) and at **175 s** on a 3-minute-old boot. So the ring holds roughly
+  2–3 minutes of log under normal charger/mmc spam and **boot messages are effectively
+  unrecoverable**. For a 7.1 boot log, add `log_buf_len=4M` to the kernel cmdline — that is
+  the only way to see early boot on this device.
+- **`/sys/fs/pstore/` is world-readable** (`console-ramoops-0` 0444, `dmesg-ramoops-0`
+  0444), so the *previous* boot's console and full log can be read without root. This is the
+  only reliable crash channel.
+
+### Panic hazard: never dump all clocks or regulators (verified 2026-12-08)
+
+Reading `/sys/kernel/debug/clk/clk_summary` **panics this ROM**:
+
+```
+Comm: head
+pc : _regmap_bus_reg_read+0x40/0x90
+lr : _regmap_read+0xb0/0x24c
+Kernel panic - not syncing: Asynchronous SError Interrupt
+reg_esr_el1 = 00000000be000011     (EC 0x2f = SError)
+```
+
+`clk_summary` calls `clk_get_rate()` on every registered clock, which regmap-reads registers
+in clock blocks whose power domain is off → external abort → SError. `regulator_summary`
+does the same across all regulators and must be avoided too. The bootloader then reports
+`ro.boot.bootreason = kernel_panic,asynchroomus_serror_interrupt` (the ROM misspells
+"asynchronous"), and the device reboots.
+
+Consequence for the port: any 7.1 clock/regulator code that reads a register in a
+powered-down block will abort the same way. Gate reads on power-domain state rather than
+assuming the block is clocked.
 
 ## Toolchain reality in this workspace
 

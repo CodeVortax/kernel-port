@@ -26,6 +26,60 @@ Current date (UTC): **2026-12-08**
 
 ---
 
+## 2026-12-08 — session 7: Q8 solved — the panic was our own clk_summary read
+
+### Root cause (definitive)
+
+The user asked me to run the collector myself. It ran, and the phone panicked again. The
+previous boot's console was still in `pstore` (world-readable, no root needed) and names the
+exact fault:
+
+```
+Comm: head
+pc : _regmap_bus_reg_read+0x40/0x90
+lr : _regmap_read+0xb0/0x24c
+Kernel panic - not syncing: Asynchronous SError Interrupt
+reg_esr_el1 = 00000000be000011        (EC 0x2f = SError)
+```
+
+`head` was reading `clk_summary`. That file makes the clock framework call `clk_get_rate()`
+on **every** registered clock, so the vendor driver regmap-reads registers inside a clock
+block whose power domain is off → external abort → asynchronous SError → panic. The
+bootloader records `ro.boot.bootreason = kernel_panic,asynchroomus_serror_interrupt`.
+
+So my earlier statement ("nothing I ran can reboot it") was wrong in substance: the script
+was read-only, but reading *all* clocks is not a passive act on this ROM.
+`regulator_summary` is the same trap.
+
+Side effect worth knowing: the script's writes died with the kernel, which is why
+`work/device-facts.txt` still held the previous run's content — a clean demonstration that
+nothing is journalled before a panic, even though the script had truncated and rewritten it.
+
+### Fixed
+
+- `scripts/collect-device-facts.sh`: `clk_summary` and `regulator_summary` are now opt-in
+  behind `--dump-clocks`, with the panic reason printed when skipped. A default run is
+  verified panic-free (303 lines collected).
+- `pstore` capture is now unprivileged and copies `console-ramoops-*` / `dmesg-ramoops-*`
+  into `work/` (`work/pstore-console-ramoops-0.txt`, `work/pstore-dmesg-ramoops-0.txt`).
+
+### New device facts (see DEVICE-FACTS.md)
+
+- **The dmesg ring holds only ~175 s.** On a 3-minute-old boot the oldest line was at
+  175.7 s, so early boot is unrecoverable. A 7.1 boot log needs `log_buf_len=4M` on the
+  cmdline.
+- `pstore` is world-readable; it is the only practical crash channel.
+- Root works from this agent's shell (`su -c` succeeded), confirming the earlier "root is
+  blocked" note was simply wrong.
+
+### Next
+
+1. **Do not** run `--dump-clocks` on the daily phone again; if clock rates are needed,
+   bisect one subtree at a time (Q9) and expect reboots.
+2. Undocumented clock bindings (15 compatibles) are the next real debt before `dtbs_check`.
+3. M2c (pinctrl `qogirl6`) or PMIC (SC2730 already upstream).
+
+
 ## 2026-12-08 — session 6: M1 closed in CI, first real compile
 
 ### Done
@@ -64,6 +118,8 @@ Current date (UTC): **2026-12-08**
    undocumented and `dtbs_check` will flag them.
 3. M2c (pinctrl `qogirl6`) or PMIC (SC2730 already upstream).
 
+
+## 2026-12-08 — session 5: CI wired up, Q6 answered, memory node corrected
 
 ### Done
 
@@ -122,6 +178,8 @@ Current date (UTC): **2026-12-08**
    15 compatibles are currently undocumented, which `dtbs_check` will flag once it is run.
 4. Then M2c (pinctrl `qogirl6`) or the PMIC (SC2730 is already upstream).
 
+
+## 2026-12-08 — session 4: M2a done, M2b ported, docs de-staled
 
 ### Done
 
@@ -291,7 +349,8 @@ Current date (UTC): **2026-12-08**
 | ~~Q6~~ | ~~What does `/proc/device-tree/memory@80000000/reg` say on the live device?~~ **ANSWERED: `<0x0 0x80000000 0x0 0xfffff000>`** — 4 GiB at `0x80000000`, top 4 KiB excluded. The stock DT's 8 GB is nominal; the bootloader trims it. DTS patched to match. | — |
 | Q5 | Root allows `dmesg`/`lsmod`/`/proc/cmdline`, but **`debugfs` is unmounted** and the **dmesg ring has wrapped** (19 h uptime). Remaining: actual `clk_summary` / `regulator_summary` contents. | M2b validation — `scripts/collect-device-facts.sh` v2 mounts debugfs; needs one more user run |
 | Q7 | Does the bootloader patch our 7.1 DTS `/memory` node, or only the stock one? (Determines whether the DTS value matters at all on real hardware.) | M3 — only answerable by booting |
-| Q8 | **Why did the phone reboot on 2026-12-08?** Nothing this agent ran touched the device. Evidence to collect: `ro.boot.bootreason`, `/sys/fs/pstore/console-ramoops*` (previous boot), and — if they exist — the reboot markers in fresh `dmesg`. | M3 risk assessment — a spontaneous reboot under light load would be a serious stability signal |
+| ~~Q8~~ | ~~Why did the phone reboot?~~ **ANSWERED: it was the collector script.** `/sys/kernel/debug/clk/clk_summary` → `_regmap_bus_reg_read` → **Asynchronous SError panic** on a powered-off clock block. `regulator_summary` is the same hazard. Both are now opt-in (`--dump-clocks`), and the default run is panic-free (verified). | — |
+| Q9 | Which clock block is powered off and aborts on read? (The panic gives `pc`/`lr` but not the clock name.) Determines which blocks our 7.1 clock driver must gate. | M2b/M3 — needs a bisected `clk_summary` per subtree, best done in a scratch boot, not on the daily phone |
 
 Resolve Q5 (clock rates) and Q8 (reboot cause) with `scripts/collect-device-facts.sh`; Q7
 needs an actual boot of the 7.1 kernel.

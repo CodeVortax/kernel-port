@@ -19,6 +19,22 @@
 
 set -u
 
+# The clock/regulator debugfs dumps make the clock framework read EVERY clock and
+# regulator register through regmap, including blocks that are powered down.  On
+# this ROM that is fatal: confirmed 2026-12-08 with
+#     Comm: head  pc: _regmap_bus_reg_read  lr: _regmap_read
+#     Kernel panic - not syncing: Asynchronous SError Interrupt
+# so both dumps are opt-in and never part of a default run.
+DUMP_CLOCKS=0
+case "${1:-}" in
+    --dump-clocks) DUMP_CLOCKS=1 ;;
+    -h|--help)
+        echo "usage: $0 [--dump-clocks]"
+        echo "  --dump-clocks  also read clk_summary/regulator_summary."
+        echo "                 WARNING: this panics the vendor kernel on this device"
+        exit 0 ;;
+esac
+
 cd "$(dirname "$0")/.." || exit 1
 mkdir -p work
 OUT=work/device-facts.txt
@@ -142,10 +158,21 @@ head -40 work/dmesg-boot.txt >> "$OUT"
 printf -- '--- clock/pll lines ---\n' >> "$OUT"
 grep -iE "clk|pll" work/dmesg-boot.txt | head -60 >> "$OUT" || echo "(none)" >> "$OUT"
 
-section "pstore / ramoops: console from the PREVIOUS boot"
-root_sh 'ls -l /sys/fs/pstore/ 2>&1 | head -20'
-root_sh 'for f in /sys/fs/pstore/console-ramoops* /sys/fs/pstore/dmesg-ramoops*; do \
-    [ -f "$f" ] || continue; echo "--- $f (tail 60) ---"; tail -60 "$f"; done; echo "(pstore scan done)"'
+section "pstore: console from the PREVIOUS boot (world-readable, no root needed)"
+if [ -d /sys/fs/pstore ]; then
+    ls -l /sys/fs/pstore/ >> "$OUT" 2>&1
+    for f in /sys/fs/pstore/console-ramoops* /sys/fs/pstore/dmesg-ramoops*; do
+        [ -f "$f" ] || continue
+        b="work/pstore-$(basename "$f").txt"
+        if ! cp "$f" "$b" 2>/dev/null; then cat "$f" > "$b" 2>/dev/null; fi
+        printf 'copied %s -> %s (%s lines)\n' "$f" "$b" \
+            "$(wc -l < "$b" 2>/dev/null || echo 0)" >> "$OUT"
+        grep -aE "Unable to handle|Internal error|SError|Kernel panic|pc :|lr :|Comm:|Call trace" \
+            "$f" 2>/dev/null | head -20 >> "$OUT"
+    done
+else
+    echo "(no /sys/fs/pstore)" >> "$OUT"
+fi
 root_sh '[ -e /proc/last_kmsg ] && tail -60 /proc/last_kmsg || echo "(no /proc/last_kmsg)"'
 
 section "ROOT: dmesg (no mmc/charger spam), last 80 hits"
@@ -153,16 +180,23 @@ root_sh 'dmesg | grep -iE "clk|pll|dsi|panel|pmic|sdhci|regulator" \
     | grep -vE "__c2e|__d2e|__blocks|__speed|oplus|OPLUS_CHG|sc27xx-typec|sprd-fgu" \
     | tail -80'
 
-section "ROOT: debugfs clock tree (mounts debugfs if init did not)"
+if [ "$DUMP_CLOCKS" = 1 ]; then
+section "UNSAFE: debugfs clock tree (--dump-clocks; this panics the ROM)"
 root_sh 'd=$(awk "\$3==\"debugfs\"{print \$2; exit}" /proc/mounts); \
     if [ -z "$d" ]; then mkdir -p /sys/kernel/debug && mount -t debugfs debugfs /sys/kernel/debug && d=/sys/kernel/debug; fi; \
     if [ -n "$d" ] && [ -e "$d/clk/clk_summary" ]; then head -120 "$d/clk/clk_summary"; \
     else echo "(no clk_summary; debugfs=$d)"; fi'
 
-section "ROOT: regulator summary (first 60 lines)"
+section "UNSAFE: regulator summary (--dump-clocks; this panics the ROM)"
 root_sh 'd=$(awk "\$3==\"debugfs\"{print \$2; exit}" /proc/mounts); \
     if [ -n "$d" ] && [ -e "$d/regulator/regulator_summary" ]; then head -60 "$d/regulator/regulator_summary"; \
     else echo "(no regulator_summary; debugfs=$d)"; fi'
+else
+section "debugfs clock/regulator tree: SKIPPED"
+echo "not read: both dumps walk every clock/regulator register through regmap and" >> "$OUT"
+echo "panic this ROM with an asynchronous SError (pc: _regmap_bus_reg_read)." >> "$OUT"
+echo "pass --dump-clocks only if you accept a reboot." >> "$OUT"
+fi
 
 section "ROOT: lsmod (first 40)"
 root_sh 'lsmod | head -40'
