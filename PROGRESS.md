@@ -53,6 +53,9 @@ While CI validated the M2c pinctrl run (green), started the M3 head start.
   the workflow `paths` filter did not include `drivers/regulator/**` or
   `drivers/pinctrl/sprd/**`. Added both to the filter (`8cda2bac`); run
   `48140238610` is building with the fix now.
+- **Run `48140238610` (head `8cda2bac`) → GREEN**: `CONFIG_MFD_SC27XX_PMIC=y`,
+  `CONFIG_REGULATOR_SC2730=y`, `CC drivers/regulator/sc2730-regulator.o`,
+  zero warnings, dtb 12970 B. **M3 head start (SC2730 PMIC + regulator) compiles.**
 
 ### Next
 
