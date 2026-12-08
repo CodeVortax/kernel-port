@@ -36,10 +36,15 @@ While CI validated the M2c pinctrl run (green), started the M3 head start.
 - Ported `drivers/regulator/sc2730-regulator.c` (+Kconfig/Makefile): SC2730 has
   its own register space (0x1800) and LDO/DCDC register layout vs SC2731. Same
   shape as the already-7.1-clean `sc2731-regulator.c`. Commit `b7c20841`.
-- DTS: added `adi_bus: spi@64200000` + `sc2730_pmic: pmic@0` + `power-controller@1800`
+- DTS: added `adi_bus: spi@6420000` + `sc2730_pmic: pmic@0` + `power-controller@1800`
   regulator subtree (from vendor sc2730 dtsi) into `ums9230.dtsi`. Commit
   `87bd66d0`. dtc: **OK** (benign warnings only). dtc 1.8.1 rejects `&label { }`
   nested in a subnode, so the subtree is a plain nested node.
+- CI: run for `87bd66d0` was **green**, but the new regulator driver was *not*
+  actually compiled — the `REGULATOR_SC2730` symbol silently dropped out of
+  `.config` because its Kconfig `depends on MFD_SC27XX_PMIC || COMPILE_TEST` was
+  unmet. Fixed by enabling `MFD_SC27XX_PMIC` in the workflow. New run on
+  `5c847053` must now show `CC drivers/regulator/sc2730-regulator.o`.
 
 ### Next
 
