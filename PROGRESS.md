@@ -19,7 +19,7 @@ Current date (UTC): **2026-12-08**
 | M1 | 7.1 arm64 `defconfig` builds clean | **DONE** | CI green on `39b1ab47`: `Image` + dtb built, `ums9230-clk.o` compiled, **zero warnings** |
 | M2a | `ums9230.dtsi` + board DTS in 7.1 | **DONE** | `5bbb8c59` + `1500825f` (memory) + `39b1ab47` (clock nodes); dtc-clean |
 | M2b | Clock driver `ums9230-clk.c` → 7.1 | **WIP** | `2decf47f` driver compiles clean in CI; DTS nodes in place; probe untested on hardware |
-| M2c | Pinctrl `qogirl6` → 7.1 | **WIP** | `67c8e67b`: 436-pin driver + core offsets + binding + DTS node; CI compile pending; no pin groups wired |
+| M2c | Pinctrl `qogirl6` → 7.1 | **DONE** | `67c8e67b`: 436-pin driver + core offsets + binding + DTS node; CI green, `pinctrl-sprd-qogirl6.o` compiled, zero warnings; pin groups deferred |
 | M3 | First hardware boot (blind) | **TODO** | blocked on M1–M2 |
 | M4 | Peripherals (pmic→reg→sdhci→usb→display→touch) | **TODO** | SC2730 already upstream |
 | M5 | Vendor blobs (camera/modem/WCN/GPU) | **BLOCKED** | 5.15 GKI ABI, out of scope |
@@ -60,7 +60,8 @@ SError hazard from Q8).
 
 ### Next
 
-1. CI verdict for `67c8e67b`.
+1. **CI verdict: GREEN** (`48113099985`) — `CC drivers/pinctrl/sprd/pinctrl-sprd-qogirl6.o`,
+   `CONFIG_PINCTRL_SPRD_QOGIRL6=y`, zero warnings in the whole build. M2c is done.
 2. Derive real pin groups from `ums9230-hulk-overlay.dts` + the 436 pin names, starting with
    the console UART and eMMC.
 3. PMIC/regulators (SC2730 already upstream) — needed before anything that talks to a rail.
