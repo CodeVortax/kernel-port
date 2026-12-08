@@ -16,9 +16,9 @@ Current date (UTC): **2026-12-08**
 | S0 | Workspace, clones, forks, remotes | **DONE** | sparse clones + wired upstreams |
 | S1 | Identify board variant from stock dump | **DONE** | `ums9230_hulk`, dtbo idx 0 |
 | S2 | Live device facts (panel, RAM, touch, boot state) | **DONE** | all Q1–Q4 answered, read-only |
-| M1 | 7.1 arm64 `defconfig` builds clean | **WIP** | CI on GitHub Actions (`ubuntu-24.04`, LLVM=1); first run failed on my make target only, retrying |
-| M2a | `ums9230.dtsi` + board DTS in 7.1 | **DONE** | `5bbb8c59`, dtc-clean; SoC skeleton + hulk board |
-| M2b | Clock driver `ums9230-clk.c` → 7.1 | **WIP** | `2decf47f` driver + 371-ID binding ported; needs host compile + clock nodes in DTS |
+| M1 | 7.1 arm64 `defconfig` builds clean | **DONE** | CI green on `39b1ab47`: `Image` + dtb built, `ums9230-clk.o` compiled, **zero warnings** |
+| M2a | `ums9230.dtsi` + board DTS in 7.1 | **DONE** | `5bbb8c59` + `1500825f` (memory) + `39b1ab47` (clock nodes); dtc-clean |
+| M2b | Clock driver `ums9230-clk.c` → 7.1 | **WIP** | `2decf47f` driver compiles clean in CI; DTS nodes in place; probe untested on hardware |
 | M2c | Pinctrl `qogirl6` → 7.1 | **TODO** | vendor file is 976 L |
 | M3 | First hardware boot (blind) | **TODO** | blocked on M1–M2 |
 | M4 | Peripherals (pmic→reg→sdhci→usb→display→touch) | **TODO** | SC2730 already upstream |
@@ -26,7 +26,44 @@ Current date (UTC): **2026-12-08**
 
 ---
 
-## 2026-12-08 — session 5: CI wired up, Q6 answered, memory node corrected
+## 2026-12-08 — session 6: M1 closed in CI, first real compile
+
+### Done
+
+- **Both CI runs green** — `48076350298` on `c0496a38` and `48077268808` on `39b1ab47`.
+  **M1 is DONE**: the 7.1 arm64 tree builds with our additions.
+  - `CC drivers/clk/sprd/ums9230-clk.o` succeeded, and the whole build log contains
+    **zero** `warning:` lines. `WERROR` was deliberately off, so this is a real clean
+    compile, not a masked one.
+  - `Image`: `Linux kernel ARM64 boot executable Image, little-endian, 4K pages`.
+  - `ums9230-hulk.dtb`: DT blob v17, 9,147 bytes.
+- This is the first time **anything** in this port has been compiled. M2b's static checks
+  are now backed by a real compiler.
+
+### Event: the phone rebooted (Q8)
+
+- It rebooted during session 5, while this agent was running **host-side commands only**:
+  `git`, `gh` API calls, `dtc`, `cpp`, `grep`. Nothing here can reboot a device — there is no
+  adb/fastboot access and nothing writes to the phone. The reboot also killed the session
+  server (the background log watcher died with "server restarted"), which is why the CI
+  result had to be fetched again.
+- Treat as unexplained until evidence says otherwise. The reboot is also an opportunity:
+  right after a boot, `dmesg` holds a **complete** boot log and `/sys/fs/pstore` may hold the
+  *previous* boot's console — both were unrecoverable before.
+
+### Changed
+
+- `scripts/collect-device-facts.sh` v3: full dmesg to `work/dmesg-boot.txt`,
+  `ro.boot.bootreason` (the bootloader's own reason string), and a pstore/ramoops scan
+  (`console-ramoops*`, `dmesg-ramoops*`, `/proc/last_kmsg`).
+
+### Next
+
+1. User runs the collector → reboot reason + real boot-time clock rates.
+2. Add `Documentation/devicetree/bindings/clock/sprd,ums9230-clk.yaml`; the 15 compatibles are
+   undocumented and `dtbs_check` will flag them.
+3. M2c (pinctrl `qogirl6`) or PMIC (SC2730 already upstream).
+
 
 ### Done
 
@@ -254,5 +291,7 @@ Current date (UTC): **2026-12-08**
 | ~~Q6~~ | ~~What does `/proc/device-tree/memory@80000000/reg` say on the live device?~~ **ANSWERED: `<0x0 0x80000000 0x0 0xfffff000>`** — 4 GiB at `0x80000000`, top 4 KiB excluded. The stock DT's 8 GB is nominal; the bootloader trims it. DTS patched to match. | — |
 | Q5 | Root allows `dmesg`/`lsmod`/`/proc/cmdline`, but **`debugfs` is unmounted** and the **dmesg ring has wrapped** (19 h uptime). Remaining: actual `clk_summary` / `regulator_summary` contents. | M2b validation — `scripts/collect-device-facts.sh` v2 mounts debugfs; needs one more user run |
 | Q7 | Does the bootloader patch our 7.1 DTS `/memory` node, or only the stock one? (Determines whether the DTS value matters at all on real hardware.) | M3 — only answerable by booting |
+| Q8 | **Why did the phone reboot on 2026-12-08?** Nothing this agent ran touched the device. Evidence to collect: `ro.boot.bootreason`, `/sys/fs/pstore/console-ramoops*` (previous boot), and — if they exist — the reboot markers in fresh `dmesg`. | M3 risk assessment — a spontaneous reboot under light load would be a serious stability signal |
 
-Resolve Q5/Q7 from the device / first boot — see `AGENTS.md`.
+Resolve Q5 (clock rates) and Q8 (reboot cause) with `scripts/collect-device-facts.sh`; Q7
+needs an actual boot of the 7.1 kernel.

@@ -27,6 +27,22 @@ OUT=work/device-facts.txt
 section() { printf '\n=== %s ===\n' "$*" >> "$OUT"; }
 try()     { "$@" >> "$OUT" 2>&1 || printf '(failed: %s)\n' "$*" >> "$OUT"; }
 
+# Same as root_sh, but the command's output goes to a file instead of $OUT.
+root_sh_file() {
+    local cmd="$1" f="$2"
+    : > "$f"
+    if [ "$(id -u)" = "0" ]; then
+        bash -c "$cmd" > "$f" 2>&1 || echo "(command failed)" >> "$f"
+    elif command -v su >/dev/null 2>&1; then
+        if su -c true >/dev/null 2>&1; then
+            su -c "$cmd" > "$f" 2>&1 || echo "(command failed)" >> "$f"
+        else
+            echo "(su refused — root section skipped)" > "$f"
+        fi
+    else
+        echo "(no su on this device — root section skipped)" > "$f"
+    fi
+}
 # Run a command line as root. A refusal must never abort the script, and a
 # failing command inside su is reported as a command failure, not as "denied".
 root_sh() {
@@ -46,6 +62,16 @@ root_sh() {
 section "when / kernel"
 try date -u
 try uname -a
+
+section "uptime"
+try uptime
+try cat /proc/uptime
+
+section "why did it boot? (bootloader-provided reason)"
+for p in ro.boot.bootreason ro.boot.bootmode ro.boot.baseband ro.boot.dtbo_idx; do
+    v=$(getprop "$p" 2>/dev/null)
+    [ -n "$v" ] && printf '%s = %s\n' "$p" "$v" >> "$OUT"
+done
 
 section "root access"
 if [ "$(id -u)" = "0" ] || { command -v su >/dev/null 2>&1 && su -c true >/dev/null 2>&1; }; then
@@ -104,17 +130,28 @@ section "storage by-name (first 60)"
 ls /dev/block/by-name/ 2>/dev/null | head -60 >> "$OUT" || echo "(not readable)" >> "$OUT"
 
 # --- root-only sections -----------------------------------------------------
-# Everything below is best-effort. Boot-time dmesg is already long gone (the
-# ring buffer holds the last few minutes of a 19-hour uptime), so only
-# "still-true-at-runtime" facts are worth grepping for.
+# The dmesg ring buffer wraps quickly on this ROM (a previous run found it
+# already at 68,000 s of uptime), so a boot log is only recoverable right after
+# a reboot. The full log is saved to its own file to keep this report readable.
+
+section "BOOT: full dmesg -> work/dmesg-boot.txt"
+root_sh_file 'dmesg' work/dmesg-boot.txt
+printf '%s lines captured\n' "$(wc -l < work/dmesg-boot.txt)" >> "$OUT"
+printf -- '--- first 40 lines (boot ordering) ---\n' >> "$OUT"
+head -40 work/dmesg-boot.txt >> "$OUT"
+printf -- '--- clock/pll lines ---\n' >> "$OUT"
+grep -iE "clk|pll" work/dmesg-boot.txt | head -60 >> "$OUT" || echo "(none)" >> "$OUT"
+
+section "pstore / ramoops: console from the PREVIOUS boot"
+root_sh 'ls -l /sys/fs/pstore/ 2>&1 | head -20'
+root_sh 'for f in /sys/fs/pstore/console-ramoops* /sys/fs/pstore/dmesg-ramoops*; do \
+    [ -f "$f" ] || continue; echo "--- $f (tail 60) ---"; tail -60 "$f"; done; echo "(pstore scan done)"'
+root_sh '[ -e /proc/last_kmsg ] && tail -60 /proc/last_kmsg || echo "(no /proc/last_kmsg)"'
 
 section "ROOT: dmesg (no mmc/charger spam), last 80 hits"
 root_sh 'dmesg | grep -iE "clk|pll|dsi|panel|pmic|sdhci|regulator" \
     | grep -vE "__c2e|__d2e|__blocks|__speed|oplus|OPLUS_CHG|sc27xx-typec|sprd-fgu" \
     | tail -80'
-
-section "ROOT: dmesg oldest available lines (ring has wrapped)"
-root_sh 'dmesg | head -30'
 
 section "ROOT: debugfs clock tree (mounts debugfs if init did not)"
 root_sh 'd=$(awk "\$3==\"debugfs\"{print \$2; exit}" /proc/mounts); \
