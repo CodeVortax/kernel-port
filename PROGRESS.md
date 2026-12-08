@@ -19,10 +19,51 @@ Current date (UTC): **2026-12-08**
 | M1 | 7.1 arm64 `defconfig` builds clean | **DONE** | CI green on `39b1ab47`: `Image` + dtb built, `ums9230-clk.o` compiled, **zero warnings** |
 | M2a | `ums9230.dtsi` + board DTS in 7.1 | **DONE** | `5bbb8c59` + `1500825f` (memory) + `39b1ab47` (clock nodes); dtc-clean |
 | M2b | Clock driver `ums9230-clk.c` → 7.1 | **WIP** | `2decf47f` driver compiles clean in CI; DTS nodes in place; probe untested on hardware |
-| M2c | Pinctrl `qogirl6` → 7.1 | **TODO** | vendor file is 976 L |
+| M2c | Pinctrl `qogirl6` → 7.1 | **WIP** | `67c8e67b`: 436-pin driver + core offsets + binding + DTS node; CI compile pending; no pin groups wired |
 | M3 | First hardware boot (blind) | **TODO** | blocked on M1–M2 |
 | M4 | Peripherals (pmic→reg→sdhci→usb→display→touch) | **TODO** | SC2730 already upstream |
 | M5 | Vendor blobs (camera/modem/WCN/GPU) | **BLOCKED** | 5.15 GKI ABI, out of scope |
+
+---
+
+## 2026-12-08 — session 8: M2c ported (pinctrl QOGIRL6) + clock binding
+
+### Done
+
+- **Clock binding** `abb223b3`: `sprd,ums9230-clk.yaml` documents all 15 controller
+  compatibles (modeled on `sprd,ums512-clk.yaml`), closing the `dtbs_check` debt.
+- **Pinctrl port** `67c8e67b`: `drivers/pinctrl/sprd/pinctrl-sprd-qogirl6.c`, 436 pins,
+  ~965 lines, plus Kconfig/Makefile, the `sprd,qogirl6-pinctrl.yaml` binding, the
+  `pinctrl@64710000` node and a CI config entry.
+
+### The API delta, derived not guessed
+
+`pinctrl-sprd-sc9860.c` is **byte-identical** in both trees, which is a strong signal that
+the driver-side surface is stable. The real deltas were in the shared header and core:
+
+1. `sprd_pinctrl_core_probe()` lost `common_pin_offset`/`misc_pin_offset` and mainline now
+   hardcodes **SC9860's** `0x20`/`0x4020`. QOGIRL6 needs `0x40`/`0x440`, so the offsets are
+   now read from `sprd,common-pin-offset` / `sprd,misc-pin-offset` with the old values as
+   defaults — SC9860 boards are unaffected and its driver file is untouched.
+2. The pin descriptor encoding moved (`NUM_OFFSET` 22→20, `TYPE` 18→16, `BIT` 10→8,
+   `WIDTH` 6→4) and `reg` narrowed from 5 bits to 4. **QOGIRL6's highest register index is
+   exactly 15**, so it fits the narrower field — but with zero margin. Flagged in the commit.
+3. `driver_register()` refuses a second driver named `sprd-pinctrl` on the same bus, and
+   SC9860 owns that name, so the new one is `sprd-qogirl6-pinctrl`.
+
+### Deliberate non-change
+
+**No pin groups are wired up yet.** The bootloader already muxes the console UART, and a
+wrong group before the first boot would cost the only console we have. The controller node
+alone is inert (probe only ioremaps and builds tables — no register reads, so none of the
+SError hazard from Q8).
+
+### Next
+
+1. CI verdict for `67c8e67b`.
+2. Derive real pin groups from `ums9230-hulk-overlay.dts` + the 436 pin names, starting with
+   the console UART and eMMC.
+3. PMIC/regulators (SC2730 already upstream) — needed before anything that talks to a rail.
 
 ---
 
