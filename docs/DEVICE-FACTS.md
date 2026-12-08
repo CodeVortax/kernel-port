@@ -122,9 +122,40 @@ stops one generation short of this phone:
 5. Disk/image budget: kernel source repos are ~3 GB of history; the sparse clones here avoid
    that, but a full build tree plus toolchain wants several GB more.
 
+## Vendor tree inventory (full checkout, 1.5 GB)
+
+Confirmed after the full (non-sparse) checkout:
+
+| Area | Location in `vendor-kernel-5.15` |
+|---|---|
+| Storage | **eMMC**, `drivers/mmc/host/sdhci-sprd.c` (+ 15 debug/ffu/health/tuning files). **No `drivers/ufs`** — this SoC has no UFS. |
+| Display | `drivers/unisoc_platform/sprd_disp/` with `dpu/`, `dsi/`, `dphy/`, `disp_lib.c`, `disp_trusty.c`. **Not** in `drivers/gpu/drm` (only generic DRM core there). |
+| SoC glue | `drivers/unisoc_platform/**` (717 files), `drivers/soc/sprd` (`domain/`, pike2 sleep, pmic refout) |
+| Clocks | `drivers/clk/sprd/ums9230-clk.c` (2435 L) + `include/dt-bindings/clock/sprd,ums9230-clk.h` |
+| Pinmux | `drivers/pinctrl/sprd/pinctrl-sprd-qogirl6.c` (976 L) |
+| Battery/charger board data | `arch/arm64/boot/dts/sprd/battery/HULK_REALME_*.dtsi` (ATL / GUANYU, 4V45 5000 mAh), `HULKAD/HULKBC/HULKK` variants for sibling boards |
+
+`drivers/regulator` (194 entries), `drivers/thermal` (57), `drivers/usb` (28) are present as in
+any 5.15 GKI tree — those generic parts are the ones 7.1 can reuse.
+
+## Merged hulk device tree
+
+`scripts/merge-dts.sh` regenerates it: preprocess + compile `ums9230-hulk-overlay.dts`
+(132 fragments) and apply it to the stock base DT. Result: `work/board-hulk.dts` (303 KB).
+
+**Caveat:** `fdtoverlay` applies only fragments, so root-level properties of the overlay
+(`model`, `compatible`, `sprd,sc-id`) are *not* merged — read them from `work/hulk.dts`:
+
+```
+model = "Spreadtrum UMS9230 HULK Board";
+compatible = "sprd,ums9230-hulk";
+sprd,sc-id = "ums9230 hulk 1000";
+```
+
 ## Toolchain reality in this workspace
 
-`git`, `clang`, `make`, `gcc` exist in Termux, but there is **no aarch64 cross toolchain**
-(`aarch64-linux-gnu-gcc` missing) and building a 7.1 arm64 kernel inside Termux on-device is not
-practical. Builds belong on a Linux x86_64 machine with Android's prebuilt clang
-(`aosp-clang`/`kernel-build-tools`) or LLVM from AOSP.
+`git`, `clang`, `make`, `gcc`, `dtc`, `fdtoverlay`, `unpack_bootimg`, `magiskboot`, `avbtool`
+exist in Termux, but there is **no aarch64 cross toolchain** (`aarch64-linux-gnu-gcc` missing)
+and building a 7.1 arm64 kernel inside Termux on-device is not practical. Builds belong on a
+Linux x86_64 machine with Android's prebuilt clang (`aosp-clang`/`kernel-build-tools`).
+

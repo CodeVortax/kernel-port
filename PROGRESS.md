@@ -40,15 +40,20 @@ Current date (UTC): **2026-12-08**
   Android clang 14.0.7 (r450784e), `#1 SMP PREEMPT Fri Dec 5 06:34:42 UTC 2025`.
   Stock `boot.img` kernel is 49.8 MB, `vendor_boot.img` vendor ramdisk 36.1 MB.
 - Stock artefacts unpacked into `stock/` (`boot/`, `vendor_boot/`, incl. `board.dts`).
-- Project tree turned into a git repo (`kernel-port` itself), with `.gitignore` excluding the
-  three cloned kernel trees and the multi-hundred-MB stock binaries.
-- Started the **full checkout** of `vendor-kernel-5.15` (sparse disabled) — see WIP below.
+- **Full vendor-kernel checkout completed: 1.5 GB**, sparse filter disabled. All of
+  `drivers/**` is now local (needed `git show` no more).
+- Built the **merged hulk device tree**: overlay preprocessing + `dtc` (132 fragments, no
+  errors) then `fdtoverlay` onto the stock base. `work/board-hulk.dts` (303 KB). Recipe is
+  `scripts/merge-dts.sh`. Known limitation recorded: `fdtoverlay` skips root-level props.
+- Answered **Q3 (storage = eMMC)** — `drivers/mmc/host/sdhci-sprd.c`, and there is **no
+  `drivers/ufs`** in the vendor tree at all. Also located display: it is
+  `drivers/unisoc_platform/sprd_disp/` (dpu/dsi/dphy/trusty), not `drivers/gpu/drm`.
+- Project tree turned into a git repo (`kernel-port` itself) with `.gitignore` excluding the
+  three kernel trees and the large stock binaries. Initial commit `aaac6bd`.
 
 ### WIP
 
-- `vendor-kernel-5.15`: full (non-sparse) working tree being fetched. Wide `drivers/**`
-  checkout pulls a large amount of blob data on a slow link; if it stalls, re-enable sparse
-  with `git sparse-checkout set ...` and use `git show HEAD:path` to read single files.
+- Nothing running in the background. The vendor checkout is finished.
 
 ### Decisions
 
@@ -56,15 +61,16 @@ Current date (UTC): **2026-12-08**
 - Debug plan: no UART pads on this phone → rely on `pstore`/`ramoops` + framebuffer console.
 - Keep vendor `.ko` modules out of the plan; a 7.1 kernel must build everything it needs
   in-tree.
+- Derived DT artefacts (`work/`) are regenerable and stay out of git; the recipe is committed.
 
 ### Next actions
 
-1. Finish the full vendor checkout (background) and confirm `drivers/gpu`, `drivers/mmc`,
-   `drivers/regulator`, `drivers/thermal` are present.
-2. Generate a *merged* hulk DT (`base dtb + hulk overlay` via `fdtoverlay`) and keep it as the
-   reference for the 7.1 DTS: `stock/vendor_boot/board.dts` + overlay.
-3. On an x86_64 host: M1 (defconfig build) with AOSP clang.
-4. Then M2b — port `ums9230-clk.c`, it is the key file.
+1. On an x86_64 host: M1 (defconfig build) with AOSP clang — nothing blocks it now.
+2. M2a: write `arch/arm64/boot/dts/sprd/ums9230.dtsi` for 7.1 from `work/board-hulk.dts`,
+   keeping only mainline-bindable nodes (GIC, timers, PSCI, UART, memory).
+3. M2b: port `drivers/clk/sprd/ums9230-clk.c` (2435 L) — highest-value file, use
+   `ums512-clk.c` as the 7.1 API template.
+4. Ask the user for panel/touch/RAM details (Q1, Q4) from the running device.
 
 ---
 
@@ -89,7 +95,7 @@ Current date (UTC): **2026-12-08**
 |---|---|---|
 | Q1 | Which panel is on this exact C51? (hulk overlay carries 7 panel candidates) | display bring-up |
 | Q2 | Does this unit boot an unlocked/unsigned `boot.img`? (KernelSU-patched image suggests unlocked BL) | M3 |
-| Q3 | Which storage: eMMC via `sdhci-sprd` or UFS? | storage bring-up |
+| ~~Q3~~ | ~~eMMC or UFS?~~ **ANSWERED: eMMC** (`sdhci-sprd`, no `drivers/ufs` in vendor tree) | — |
 | Q4 | RAM variant (3/4/6 GB) — base DT says 8 GB, overlays fix it | memory node in DTS |
 
 Resolve Q1/Q3/Q4 from the device (`getprop`, `/proc/device-tree`, `dmesg`) — see `AGENTS.md`.

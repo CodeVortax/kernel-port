@@ -59,6 +59,20 @@ git sparse-checkout disable
 
 ## Read next
 
+- `PROGRESS.md` — **living log**: milestone board, what was done, what is WIP, open questions
+- `AGENTS.md` — rules for the AI (or human) working here: git model, ground rules, done-criteria
 - `docs/DEVICE-FACTS.md` — verified facts about the SoC, board and kernel drop
 - `docs/PORTING-PLAN.md` — the actual plan, milestones and realities
 - `scripts/` — upstream sync and build helpers
+
+## Board (decided from the stock dump)
+
+`androidboot.hardware=ums9230_hulk` → the target is the **hulk** board variant:
+
+```
+model = "Spreadtrum UMS9230 HULK Board";
+compatible = "sprd,ums9230-hulk";
+```
+
+Unpacked stock images live in `stock/` (`boot/`, `vendor_boot/board.dts`, `bootconfig`);
+see `docs/DEVICE-FACTS.md` for the full derivation.
