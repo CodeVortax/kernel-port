@@ -15,6 +15,7 @@ Current date (UTC): **2026-12-08**
 |---|---|---|---|
 | S0 | Workspace, clones, forks, remotes | **DONE** | sparse clones + wired upstreams |
 | S1 | Identify board variant from stock dump | **DONE** | `ums9230_hulk`, dtbo idx 0 |
+| S2 | Live device facts (panel, RAM, touch, boot state) | **DONE** | all Q1–Q4 answered, read-only |
 | M1 | 7.1 arm64 `defconfig` builds clean | **TODO** | needs x86_64 host + AOSP clang |
 | M2a | `ums9230.dtsi` + board DTS in 7.1 | **TODO** | port from vendor `ums9230/ums9230.dtsi` (1444 L) |
 | M2b | Clock driver `ums9230-clk.c` → 7.1 | **TODO** | vendor file is 2435 L; `ums512-clk.c` is template |
@@ -22,6 +23,45 @@ Current date (UTC): **2026-12-08**
 | M3 | First hardware boot (blind) | **TODO** | blocked on M1–M2 |
 | M4 | Peripherals (pmic→reg→sdhci→usb→display→touch) | **TODO** | SC2730 already upstream |
 | M5 | Vendor blobs (camera/modem/WCN/GPU) | **BLOCKED** | 5.15 GKI ABI, out of scope |
+
+---
+
+## 2026-12-08 — session 3: live device inspected (read-only)
+
+### Done
+
+- Inspected the **running** phone via `/proc/device-tree`, `/sys/class/display`, `/proc/meminfo`,
+  `getprop`. No writes to any partition, no reboot, nothing flashed. Confirmed the running kernel
+  is `5.15.178-android13-8-gabf75819a85e-ab569` (Aug 2025) — i.e. a **modified** image, not the
+  stock `-ab1926` from the dump. Treated the device as the source of truth anyway.
+- **All four open questions closed:**
+  - Q1 panel → **`lcd_ft8057p_s_ld_mipi_hd`** (FT8057P-S, 720×1600, 4 lanes, 168 MHz, 90 fps),
+    from `/sys/class/display/panel0/of_node` and confirmed by `lcd_id=ID23`/`lcd_name=`.
+  - Q2 bootloader → **unlocked**: `verifiedbootstate=orange`, `flash.locked=0`,
+    `veritymode=disabled`, plus `androidboot.selinux=permissive`, `secure_type=0`.
+  - Q3 storage → eMMC (`mmcblk0`, `boot_a=mmcblk0p36`).
+  - Q4 RAM → **4 GB** (`MemTotal` 3,851,880 kB). Active slot `_b`.
+- Touch IC identified: FocalTech (`fts_ts-modules` input39) inside the Oppo multi-IC
+  `omnivision_tcm@0` container on SPI3.
+- SoC confirmed: **6× Cortex-A55 + 2× Cortex-A75** (parts `0xd05`/`0xd0a`), `cpu-map` present.
+- Captured the exact **ramoops region** `0xfff80000` / 256 KB (32 KB console+pmsg+record) and
+  the boot **logobuffer** `0x9caa8000` (20 MB) — both needed in the 7.1 DTS for blind debugging.
+- Bootargs captured verbatim (`earlycon … console=ttyS1,921600n8`, `root=/dev/ram0`,
+  `swiotlb=1`, `rcu_nocbs=0-7`, `prj_name=22716`, `sprdboot.flash=emmc`).
+- All of it written into `docs/DEVICE-FACTS.md` under "Live device".
+
+### Blocked
+
+- `su -c ...` is refused by this agent's permission mode, so root-only reads (full `dmesg`,
+  `sysdump`, deeper PMIC/clock state) need the user to run them (`!command`). Recorded as Q5.
+
+### Next actions
+
+1. Ask the user for a few root reads (Q5): `dmesg | grep -iE "clk|dsi|phy|pmic|sdhci"`,
+   `cat /sys/kernel/debug/clk/clk_summary` (first 50 lines), `lsmod`.
+2. M2a: draft `arch/arm64/boot/dts/sprd/ums9230.dtsi` for 7.1 using the live DT as the spec
+   (CPUs, GIC, ttyS1 @ 921600, ramoops `0xfff80000`, memory 4 GB at `0x80000000`).
+3. M2b: port `ums9230-clk.c`, then pinctrl-qogirl6.
 
 ---
 
@@ -93,9 +133,10 @@ Current date (UTC): **2026-12-08**
 
 | # | Question | Blocks |
 |---|---|---|
-| Q1 | Which panel is on this exact C51? (hulk overlay carries 7 panel candidates) | display bring-up |
-| Q2 | Does this unit boot an unlocked/unsigned `boot.img`? (KernelSU-patched image suggests unlocked BL) | M3 |
-| ~~Q3~~ | ~~eMMC or UFS?~~ **ANSWERED: eMMC** (`sdhci-sprd`, no `drivers/ufs` in vendor tree) | — |
-| Q4 | RAM variant (3/4/6 GB) — base DT says 8 GB, overlays fix it | memory node in DTS |
+| ~~Q1~~ | ~~Which panel?~~ **ANSWERED: `lcd_ft8057p_s_ld_mipi_hd`** (FT8057P-S, 720×1600, 4 lane, 168 MHz, 90 fps; `lcd_id=ID23`) | — |
+| ~~Q2~~ | ~~Bootloader unlocked?~~ **ANSWERED: yes** — `verifiedbootstate=orange`, `flash.locked=0`, `veritymode=disabled` | — |
+| ~~Q3~~ | ~~eMMC or UFS?~~ **ANSWERED: eMMC** (`mmcblk0`, `sdhci-sprd`, no `drivers/ufs`) | — |
+| ~~Q4~~ | ~~RAM size?~~ **ANSWERED: 4 GB** (`MemTotal` 3,851,880 kB) | — |
+| Q5 | Which `dmesg`/`sysdump` details does root reveal (clocks, DSI PHY, PMIC rails)? | M2 tuning — user must run `!` commands |
 
 Resolve Q1/Q3/Q4 from the device (`getprop`, `/proc/device-tree`, `dmesg`) — see `AGENTS.md`.

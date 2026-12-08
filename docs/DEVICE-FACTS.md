@@ -152,6 +152,93 @@ compatible = "sprd,ums9230-hulk";
 sprd,sc-id = "ums9230 hulk 1000";
 ```
 
+## Live device (read from the running phone, 2026-12-08)
+
+Read-only inspection of `/proc/device-tree`, `/sys`, `/proc` — nothing on the device was written.
+The phone currently runs a **modified** kernel, not the one in the stock dump:
+
+```
+Linux localhost 5.15.178-android13-8-gabf75819a85e-ab569
+  #1 SMP PREEMPT Mon Aug 11 16:35:39 UTC 2025 aarch64 Android
+```
+
+(the stock dump has `...-ab1926`, Dec 5 2025 — so boot/vendor_boot/init_boot are custom images).
+
+### Identity
+
+| Item | Value |
+|---|---|
+| Model | `RMX3830`, Android 16, slot **`_b`** active |
+| `ro.boot.hardware` | `ums9230_hulk` (matches the dump) |
+| `/proc/device-tree/model` | `Spreadtrum UMS9230 1H10 SoC` |
+| compatible | `sprd,ums9230`, `sprd,sc-id = "ums9230 1000 1000"` |
+| cpuinfo hardware | `Unisoc UMS9230H` |
+| Serial | `37794823930722` |
+| RAM | `MemTotal` 3,851,880 kB → **4 GB variant** (Q4 answered) |
+
+### Bootloader state (Q2 answered — good news)
+
+```
+ro.boot.verifiedbootstate = orange
+ro.boot.flash.locked     = 0
+ro.boot.veritymode       = disabled
+```
+
+Unlocked, AVB verification disabled → custom `boot.img`/`vendor_boot.img` can be flashed.
+Also `androidboot.selinux=permissive`, `secure_type=0`, `eng_version=userdebug`.
+
+### Panel (Q1 answered)
+
+The kernel's live panel node is the authority, not the overlay:
+
+```
+/sys/class/display/panel0/of_node -> /sys/firmware/devicetree/base/lcds/lcd_ft8057p_s_ld_mipi_hd
+resolution 720x1600, 4 lanes, pixel_clock 168000000, max_fps 90
+```
+
+**Panel = `lcd_ft8057p_s_ld_mipi_hd`** (FocalTech FT8057P-S). Board bootargs confirm it:
+
+```
+lcd_id=ID23  lcd_name=lcd_ft8057p_s_ld_mipi_hd  lcd_base=9caa8000  lcd_size=1600x720
+logo_bpix=24  prj_name=22716  pcb.version=7  dtsi_name=22716  rfboard.id=1  rfhw.id=32816
+sprdboot.flash=emmc  sprdboot.slot_suffix=_b  crystal=6  marlin.clktype=0
+```
+
+Source DTSI: `vendor-kernel-5.15/arch/arm64/boot/dts/sprd/lcd/lcd_ft8057p_s_ld_mipi_hd.dtsi` —
+`dsi-work-mode = <1>` (video burst), 4 lanes, `rgb888`, `phy-bit-clock = 1008000` kbps,
+`phy-escape-clock = 20000` kHz, `dpi-clk-div = 6`, `esd-check-mode = 1/period 2000`,
+`reset-on-sequence = <1 5>, <0 5>, <1 30>`, `width-mm = 0x47`, `height-mm = 0x9C`,
+`power-i2c-val = [12 12 43]`.
+
+### Touch
+
+SPI3 (`spi@20150000`) node `omnivision_tcm@0`, compatible list is the Oppo multi-IC
+container: `omnivision_tcm-modules`, `chipone-tddi-modules`, `himax_mmi-modules`,
+`focaltech,fts-modules`, `jadard,jdcommon-modules`. Live input device is
+**`fts_ts-modules`** (input39) → **FocalTech IC** (+ `jiiov-keys` fingerprint on input40).
+
+### SoC and memory
+
+- CPUs: **8 cores, 2 clusters** — 6× `0xd05` (Cortex-A55) + 2× `0xd0a` (Cortex-A75),
+  `cpu-map` present, `cpu@0..700`.
+- `chosen/bootargs` is real and rich:
+  `earlycon console=ttyS1,921600n8 loop.max_part=7 loglevel=1 kpti=0 init=/init
+   root=/dev/ram0 rw swiotlb=1 rcu_nocbs=0-7 kvm-arm.mode=none`
+  → **UART is ttyS1 @ 921600**; `root=/dev/ram0` (generic ramdisk boot).
+- **ramoops/pstore: `0xfff80000`, size 256 KB** (`0x40000`), console/pmsg/record each 32 KB.
+  This is the only crash channel available (no UART pads) — must be carried into the 7.1 DTS.
+- `logobuffer@9e000000`: `0x9caa8000` length `0x13d8000` (≈20 MB) — boot logo framebuffer;
+  useful for a very early framebuffer console.
+- `dmabuf,cma`: size `0x03000000` (48 MB).
+- Storage: **eMMC** `mmcblk0` + `mmcblk0boot0/1`; `by-name` map available
+  (`boot_a` = `mmcblk0p36`, `avbmeta_rs_a/b` = p67/p68, …).
+
+### Tried and blocked
+
+`su -c "id"` is refused by this agent's permission mode ("administrator rights"), so any
+root-only read (full `dmesg`, `sysdump`, deeper `/proc` internals) must be run by the user via
+`!command`. Everything above came from unprivileged reads.
+
 ## Toolchain reality in this workspace
 
 `git`, `clang`, `make`, `gcc`, `dtc`, `fdtoverlay`, `unpack_bootimg`, `magiskboot`, `avbtool`
