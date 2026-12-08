@@ -1,0 +1,21 @@
+# Cloned kernel trees — each has its own git repo and remotes.
+/mainline-7.1/
+/vendor-kernel-5.15/
+/vendor-dt-modules-5.15/
+
+# Large stock binaries. Keep the small, text-ish artefacts (board.dts, bootconfig).
+/stock/boot/
+/stock/vendor_boot/vendor_ramdisk00
+/stock/vendor_boot/dtb
+/stock/vendor_boot/dtc.log
+/stock/vendor_boot/vendor-ramdisk-by-name/
+/stock/init_boot/
+/stock/*.img
+/stock/kernelsu/
+
+# Build output
+/out*/
+*.o
+*.ko
+*.dtb
+*.dtbo
