@@ -58,6 +58,14 @@ Current date (UTC): **2026-12-08**
   timings (hfp/hbp/hsync 172/32/8, vfp/vbp/vsync 1349/34/10, `panel_fps` 60.22), and a
   corrected "root access / debugfs / dmesg" section (the old text claimed `su` never works).
 
+- **Clock nodes added** `39b1ab47`: the 14 `glbreg` syscons + 3 standalone clock controllers
+  (`ap_clk`, `mm_clk`, `aon_clk`) in `ums9230.dtsi`, plus fixed `rco_100m`/`dphy_250m`/
+  `dphy_333m3`. Each controller is a child of its syscon because
+  `sprd_clk_regmap_init()` takes the regmap from a `"syscon"`-compatible parent. Vendor
+  `#reset-cells` dropped (no mainline Unisoc reset driver), and the vendor node-name typo
+  `clock-controller@300100000` fixed to `@30010000`. All 15 compatibles in the driver's
+  `of_match` are present in the resulting dtb; `cpp`+`dtc` clean.
+
 ### What the device run proved (and disproved)
 
 - `su` **works** when the *user* runs it. The earlier "root is blocked" note was wrong for
@@ -73,8 +81,9 @@ Current date (UTC): **2026-12-08**
    `ums9230-clk.c`.
 2. User re-runs `bash scripts/collect-device-facts.sh` (v2) to capture `clk_summary` and
    validate the ported PLL factor tables against the live rates.
-3. Then add clock-controller + `syscon` (`glbreg`) nodes to `ums9230.dtsi` so the driver
-   can actually probe.
+3. Add `Documentation/devicetree/bindings/clock/sprd,ums9230-clk.yaml` — the ported driver's
+   15 compatibles are currently undocumented, which `dtbs_check` will flag once it is run.
+4. Then M2c (pinctrl `qogirl6`) or the PMIC (SC2730 is already upstream).
 
 
 ### Done
