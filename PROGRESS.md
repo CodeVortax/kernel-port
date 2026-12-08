@@ -20,9 +20,33 @@ Current date (UTC): **2026-12-08**
 | M2a | `ums9230.dtsi` + board DTS in 7.1 | **DONE** | `5bbb8c59` + `1500825f` (memory) + `39b1ab47` (clock nodes); dtc-clean |
 | M2b | Clock driver `ums9230-clk.c` → 7.1 | **WIP** | `2decf47f` driver compiles clean in CI; DTS nodes in place; probe untested on hardware |
 | M2c | Pinctrl `qogirl6` → 7.1 | **DONE** | `67c8e67b`: 436-pin driver + core offsets + binding + DTS node; CI green, `pinctrl-sprd-qogirl6.o` compiled, zero warnings; pin groups deferred |
-| M3 | First hardware boot (blind) | **TODO** | blocked on M1–M2 |
-| M4 | Peripherals (pmic→reg→sdhci→usb→display→touch) | **TODO** | SC2730 already upstream |
+| M3 | First hardware boot (blind) | **WIP** | M2/M2b/M2c done; SC2730 PMIC + regulator ported+DTS-in (CI validating `87bd66d0`); display/touch ports still missing |
+| M4 | Peripherals (pmic→reg→sdhci→usb→display→touch) | **TODO** | SC2730 *partial* upstream: MFD/ADC/NVMem/vibrator ok; regulator/RTC/WDT/EIC/charger/FG/LED/BLTC drivers are sc2731-only -> sc2730 ports still needed |
 | M5 | Vendor blobs (camera/modem/WCN/GPU) | **BLOCKED** | 5.15 GKI ABI, out of scope |
+
+---
+
+## 2026-12-08 — session 9: SC2730 PMIC + regulator port (M3 head start)
+
+While CI validated the M2c pinctrl run (green), started the M3 head start.
+
+- Upstream survey (7.1): ADI bus driver `drivers/spi/spi-sprd-adi.c` exists and
+  lists `sprd,ums9230-adi` / `sprd,ums512-adi` → the UMS9230 reaches the SC2730
+  PMIC through the UMS512-compatible ADI driver that is already upstream.
+- Ported `drivers/regulator/sc2730-regulator.c` (+Kconfig/Makefile): SC2730 has
+  its own register space (0x1800) and LDO/DCDC register layout vs SC2731. Same
+  shape as the already-7.1-clean `sc2731-regulator.c`. Commit `b7c20841`.
+- DTS: added `adi_bus: spi@64200000` + `sc2730_pmic: pmic@0` + `power-controller@1800`
+  regulator subtree (from vendor sc2730 dtsi) into `ums9230.dtsi`. Commit
+  `87bd66d0`. dtc: **OK** (benign warnings only). dtc 1.8.1 rejects `&label { }`
+  nested in a subnode, so the subtree is a plain nested node.
+
+### Next
+
+1. CI verdict on run for `87bd66d0` (must compile the new regulator + dtb).
+2. Port the remaining sc2730 sub-device drivers (rtc/wdt/eic/charger/fg/led/
+   bltc) — M4 work.
+3. Display (no mainline `sprd,display-subsystem`/`sprd,sharkl3-*` for UMS9230 yet).
 
 ---
 
