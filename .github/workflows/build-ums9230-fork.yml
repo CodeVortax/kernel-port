@@ -1,0 +1,140 @@
+name: ums9230-hulk (fork overlay)
+
+# Builds the RMX3830 overlay on top of a pinned ums9230-mainline/linux commit.
+# This repo only carries the board DTS, the config fragment, this workflow and
+# the docs; the kernel tree itself comes from Codeberg at an exact SHA.
+
+on:
+  push:
+    paths:
+      - 'overlay/**'
+      - '.github/workflows/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FORK_URL: https://codeberg.org/ums9230-mainline/linux
+  FORK_BRANCH: ums9230
+  FORK_SHA: 4a5b97b821b846f9a25a99a4fdcb3040fd910965
+
+jobs:
+  build:
+    name: arm64 Image + ums9230-hulk.dtb
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout overlay repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Fetch fork at pinned SHA
+        run: |
+          set -eux
+          git init -q kernel
+          cd kernel
+          git remote add origin "$FORK_URL"
+          # Codeberg advertises allow-tip-sha1-in-want and the pinned commit
+          # is the branch tip, so fetching by SHA should work. If it does
+          # not, fetch the branch and verify the SHA instead, so a moved
+          # branch tip can never change what gets built.
+          if ! git fetch --depth=1 origin "$FORK_SHA"; then
+            echo "::warning::fetch by SHA failed; falling back to branch + SHA check"
+            git fetch --depth=1 origin "$FORK_BRANCH"
+          fi
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$FORK_SHA"
+          git log -1 --format='%H %s'
+
+      - name: Apply overlay
+        run: |
+          set -eux
+          cp -a overlay/arch/. kernel/arch/
+          grep -q 'ums9230-hulk.dtb' kernel/arch/arm64/boot/dts/sprd/Makefile || \
+            echo 'dtb-$(CONFIG_ARCH_SPRD) += ums9230-hulk.dtb' \
+              >> kernel/arch/arm64/boot/dts/sprd/Makefile
+          git -C kernel status --short
+
+      - name: Toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            bc bison flex libssl-dev libelf-dev clang lld llvm
+          # LLVM=1 needs the unversioned llvm-* names on PATH.
+          for t in llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-readelf llvm-strip; do
+            command -v "$t" >/dev/null 2>&1 || \
+              sudo ln -sf "$(command -v "${t}-18" || command -v "${t}-17")" "/usr/local/bin/$t"
+          done
+          clang --version | head -1
+          ld.lld --version
+          llvm-ar --version | head -1
+
+      - name: Configure
+        run: |
+          set -eux
+          cd kernel
+          make ARCH=arm64 LLVM=1 defconfig
+          # Keep compile errors separate from unrelated warnings, and skip
+          # debug info to make runs cheaper.
+          ./scripts/config -d WERROR -d DEBUG_INFO -e DEBUG_INFO_NONE
+          ./scripts/kconfig/merge_config.sh -m arch/arm64/configs/ums9230-hulk.fragment
+          make ARCH=arm64 LLVM=1 olddefconfig
+          echo "--- relevant config ---"
+          grep -E 'CONFIG_(ARCH_SPRD|SPRD_COMMON_CLK|SPRD_UMS9230_CLK|PINCTRL_SPRD_UMS9230|MFD_SC27XX_PMIC|REGULATOR_SC2730|SERIAL_SPRD|DRM=|DRM_SIMPLEDRM|DRM_FBDEV_EMULATION|FRAMEBUFFER_CONSOLE|PSTORE)' .config
+
+      - name: Verify required config
+        run: |
+          cd kernel
+          for s in CONFIG_ARCH_SPRD CONFIG_SPRD_UMS9230_CLK \
+                   CONFIG_DRM_SIMPLEDRM CONFIG_FRAMEBUFFER_CONSOLE \
+                   CONFIG_SERIAL_SPRD_CONSOLE \
+                   CONFIG_PSTORE_RAM CONFIG_PSTORE_CONSOLE; do
+            grep -q "^$s=y" .config || { echo "missing $s"; exit 1; }
+          done
+
+      - name: Build
+        # NB: do not pass the dtb path as a goal -- arch/arm64/boot/dts/Makefile
+        # uses subdir-y, so kbuild prefixes it again and the target becomes
+        # arch/arm64/boot/dts/arch/arm64/boot/dts/sprd/ums9230-hulk.dtb.
+        # `dtbs` is the only recursive-safe way to get our board built.
+        run: |
+          set -o pipefail
+          cd kernel
+          make -j"$(nproc)" ARCH=arm64 LLVM=1 Image dtbs 2>&1 | tee build.log
+
+      - name: Report ums9230 warnings
+        if: always()
+        run: |
+          cd kernel
+          echo "--- warnings/errors mentioning ums9230 ---"
+          grep -nE 'ums9230' build.log | grep -iE 'warn|error' || echo "(none)"
+          echo "--- dtc warnings for sprd ---"
+          grep -nE 'dts/sprd' build.log | grep -iE 'warn|error' || echo "(none)"
+
+      - name: Verify artefacts
+        run: |
+          cd kernel
+          ls -l arch/arm64/boot/Image
+          ls -l arch/arm64/boot/dts/sprd/ums9230-hulk.dtb
+          file arch/arm64/boot/Image arch/arm64/boot/dts/sprd/ums9230-hulk.dtb
+
+      - name: Upload artefacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ums9230-hulk-fork-${{ env.FORK_SHA }}-overlay-${{ github.sha }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            kernel/arch/arm64/boot/Image
+            kernel/arch/arm64/boot/dts/sprd/ums9230-hulk.dtb
+            kernel/build.log
+
+      - name: Upload config
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: config-fork-${{ env.FORK_SHA }}-overlay-${{ github.sha }}
+          retention-days: 7
+          path: kernel/.config

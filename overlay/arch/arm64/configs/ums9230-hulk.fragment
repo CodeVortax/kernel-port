@@ -1,0 +1,32 @@
+# First-boot config fragment for the Realme C51 (RMX3830 / UMS9230 HULK).
+# Merged on top of arch/arm64/configs/defconfig for the UMS9230 fork.
+#
+# The display stack stays off in DT (no FT8057P-S panel driver); the console
+# is the bootloader framebuffer via simpledrm.
+
+# Platform
+CONFIG_ARCH_SPRD=y
+CONFIG_SPRD_COMMON_CLK=y
+CONFIG_SPRD_UMS9230_CLK=y
+CONFIG_PINCTRL_SPRD=y
+CONFIG_PINCTRL_SPRD_UMS9230=y
+
+# SC2730 PMIC: the fork's MFD cells + regulator driver
+CONFIG_MFD_SC27XX_PMIC=y
+CONFIG_REGULATOR=y
+CONFIG_REGULATOR_SC2730=y
+
+# Console: UART (if pads are ever found) and the bootloader framebuffer
+CONFIG_SERIAL_SPRD=y
+CONFIG_SERIAL_SPRD_CONSOLE=y
+CONFIG_DRM=y
+CONFIG_DRM_SIMPLEDRM=y
+CONFIG_DRM_FBDEV_EMULATION=y
+CONFIG_FB=y
+CONFIG_FRAMEBUFFER_CONSOLE=y
+
+# Crash channel: ramoops -> pstore (console + pmsg dumps)
+CONFIG_PSTORE=y
+CONFIG_PSTORE_RAM=y
+CONFIG_PSTORE_CONSOLE=y
+CONFIG_PSTORE_PMSG=y

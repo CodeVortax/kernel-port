@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: (GPL-2.0 OR MIT)
+/*
+ * Unisoc UMS9230 HULK board - Realme C51 (RMX3830)
+ *
+ * Overlay for the ums9230-mainline/linux fork. Only RMX3830-specific data
+ * belongs here; the SoC and PMIC are described by the fork's ums9230.dtsi
+ * and sc2730.dtsi.
+ *
+ * TODO(ums9230h): the fork describes the T606 (UMS9230). This phone is the
+ * T612 (UMS9230H). T612-specific data (CPU/GPU OPP tables, rail values,
+ * efuse/soc-version) is not represented yet. Do not copy the Reeder board's
+ * sprd,soc-version either - that value is for the T606.
+ */
+
+/dts-v1/;
+
+#include "ums9230.dtsi"
+#include "sc2730.dtsi"
+
+/ {
+	model = "Unisoc UMS9230 HULK Board (Realme C51)";
+	compatible = "sprd,ums9230-hulk", "sprd,ums9230";
+
+	aliases {
+		serial1 = &uart1;
+	};
+
+	chosen {
+		/* ttyS1 @ 921600n8, as left by the stock bootloader. */
+		stdout-path = "serial1:921600n8";
+		/*
+		 * console=tty0 -> framebuffer console (simple-framebuffer below).
+		 * clk_ignore_unused/pd_ignore_unused keep the bootloader's clock
+		 * and power-domain state alive while the drivers are incomplete.
+		 */
+		bootargs = "console=tty0 clk_ignore_unused pd_ignore_unused";
+
+		/*
+		 * Bootloader framebuffer, shown by simpledrm.
+		 * TODO: base/size and geometry are placeholders. Fill them from
+		 * /sdcard/portinfo/uboot_log_hits.txt - do not guess.
+		 */
+		framebuffer {
+			compatible = "simple-framebuffer";
+			memory-region = <&framebuffer_region>;
+			width = <0>;		/* TODO */
+			height = <0>;		/* TODO */
+			stride = <0>;		/* TODO */
+			format = "";		/* TODO: e.g. "a8r8g8b8" */
+			status = "okay";
+		};
+	};
+
+	/*
+	 * Live /proc/device-tree/memory@80000000/reg: 4 GiB at 0x80000000 with
+	 * the top 4 KiB excluded. Hardcoded for the first boot because it is not
+	 * known yet whether the bootloader patches a non-Android DT (Q7).
+	 */
+	memory@80000000 {
+		device_type = "memory";
+		reg = <0x0 0x80000000 0x0 0xfffff000>;
+	};
+
+	reserved-memory {
+		/*
+		 * Framebuffer referenced above. Keep base/size in sync with
+		 * /chosen/framebuffer once the real values are known.
+		 */
+		framebuffer_region: framebuffer-region@0 {
+			compatible = "framebuffer";
+			reg = <0x0 0x0 0x0 0x0>;	/* TODO: base + size */
+			no-map;
+		};
+
+		/* 256 KiB ramoops, 32 KiB per dump (matches the live device). */
+		ramoops@fff80000 {
+			compatible = "ramoops";
+			reg = <0x0 0xfff80000 0x0 0x40000>;
+			record-size = <0x8000>;
+			console-size = <0x8000>;
+			pmsg-size = <0x8000>;
+		};
+	};
+};
+
+/*
+ * Console. The fork's uart1 node already carries the three clocks
+ * ("enable", "uart", "source"); only the status needs flipping.
+ */
+&uart1 {
+	status = "okay";
+};
+
+/*
+ * No panel driver exists for this phone's FT8057P-S panel, and patch 13 of
+ * the fork's DRM series reinitializes the DPU, which could blank the
+ * bootloader framebuffer. Keep the whole display stack off for the first boot.
+ */
+&disp {
+	status = "disabled";
+};
+
+&dpu {
+	status = "disabled";
+};
+
+&dsi {
+	status = "disabled";
+};

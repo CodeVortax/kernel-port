@@ -2,6 +2,7 @@
 /mainline-7.1/
 /vendor-kernel-5.15/
 /vendor-dt-modules-5.15/
+/fork-base-src/
 
 # Large stock binaries. Keep the small, text-ish artefacts (board.dts, bootconfig).
 /stock/boot/
