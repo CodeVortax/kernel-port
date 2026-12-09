@@ -5,7 +5,7 @@ see `AGENTS.md` for the rules.
 
 Status legend: `DONE` · `WIP` · `BLOCKED` · `TODO`
 
-Current date (UTC): **2026-12-08**
+Current date (UTC): **2026-12-09**
 
 ---
 
@@ -23,6 +23,29 @@ Current date (UTC): **2026-12-08**
 | M3 | First hardware boot (blind) | **WIP** | M2/M2b/M2c done; SC2730 PMIC + regulator ported+DTS-in (CI validating `87bd66d0`); display/touch ports still missing |
 | M4 | Peripherals (pmic→reg→sdhci→usb→display→touch) | **TODO** | SC2730 *partial* upstream: MFD/ADC/NVMem/vibrator ok; regulator/RTC/WDT/EIC/charger/FG/LED/BLTC drivers are sc2731-only -> sc2730 ports still needed |
 | M5 | Vendor blobs (camera/modem/WCN/GPU) | **BLOCKED** | 5.15 GKI ABI, out of scope |
+
+---
+
+## 2026-12-09 — session 10: fork base cloned, overlay branch, packaging facts
+
+- Cloned the canonical fork `ums9230-mainline/linux` (branch `ums9230`, tip
+  `4a5b97b8`, 7.1.0-rc1) as a blobless+sparse clone in `fork-base-src/`
+  (68 MB, 4,363 files; no worktree on mainline). `scratch/drm-test` deleted.
+  `rmx3830/linux-7.1` untouched at `8cda2bac`.
+- New meta branch `rmx3830/overlay`, commit `4116c47`: board DTS
+  `overlay/arch/arm64/boot/dts/sprd/ums9230-hulk.dts` (live 4 GiB memory,
+  ramoops, display/DPU/DSI disabled, simple-framebuffer placeholders, UART1
+  console), `ums9230-hulk.fragment`, and a fork-pinned CI workflow (SHA in
+  env). Not pushed. DTS checked with cpp+dtc against the fork tree: exit 0,
+  only pre-existing fork warnings.
+- Packaging facts in `docs/PORTING-PLAN.md` §2a: boot v4 raw `Image` + empty
+  cmdline; vendor_boot v4 with a one-entry DTBO and vendor cmdline
+  `console=ttyS1,115200n8 bootconfig bootconfig`; both AVB-signed/padded.
+  The bootloader rewrites the final cmdline (live adds `prj_name` etc.), so
+  `clk_ignore_unused pd_ignore_unused` must also go into the image cmdline.
+- Next: fill the simple-framebuffer placeholders from `uboot_log_hits.txt`;
+  run CI once and check Codeberg reachability from GitHub Actions (fallback:
+  host a depth-1 source tarball as a release asset).
 
 ---
 

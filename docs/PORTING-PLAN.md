@@ -124,6 +124,73 @@ separate commits on `rmx3830/linux-7.1` so the branch stays bisectable.
 Be explicit about this before spending months: a 7.1 kernel on this phone will be a "boots,
 charges, shows a console, maybe display+touch" device for a long time.
 
+## 2a. Packaging: rebuilding `boot` and `vendor_boot` (verified 2026-12-09)
+
+Stock images live in `/storage/emulated/0/Compressed/stock/{boot,vendor_boot}.img`
+and are unpacked into `stock/`. `unpack_bootimg` and `avbtool` can read them in
+Termux; `mkbootimg` is **not** installed here, so image assembly belongs on the
+x86_64 host (see `~/porting/uka`, AIK). Nothing below was flashed.
+
+| image | header | payload | cmdline |
+|---|---|---|---|
+| `boot.img` | v4 | raw ARM64 `Image` 49,789,440 B, **no ramdisk** | empty |
+| `vendor_boot.img` | v4 | LZ4 vendor ramdisk 36,140,521 B + DTBO 134,831 B at `dtb_addr 0x1f00000` | `console=ttyS1,115200n8 bootconfig bootconfig` |
+
+- `boot.img`: 4096-byte header page + kernel rounded to 4096 + **16 KiB
+  signature block** = 49,811,456 B; the AVB `vbmeta` (2368 B) starts there and
+  the image is padded to 64 MiB. The kernel is a **raw `Image`**, not gzip
+  (matches `stock/boot/kernel`).
+- `vendor_boot.img`: header 2128 B inside a 4096 page, vendor ramdisk table
+  108 B, bootconfig 57 B; AVB `vbmeta` (2240 B) at 36,290,560; padded to 100 MiB.
+- `bootconfig` (57 B): `androidboot.hardware=ums9230_hulk` and
+  `androidboot.dtbo_idx=0` - keep it byte-identical.
+- The `dtb` field is an **Android DTBO image** (`0xd7b7ab1e`, one entry, FDT at
+  offset 64, id/rev 0, page_size 2048), not a raw FDT. When replacing it,
+  rebuild the 32 B header + 32 B entry around `ums9230-hulk.dtb`.
+
+### Cmdline and the bootloader
+
+Stock base DT `/chosen/bootargs` is
+`earlycon console=ttyS1,921600n8 loop.max_part=7 loglevel=1 kpti=0
+firmware_class.path=/odm/firmware,/vendor/firmware init=/init root=/dev/ram0 rw
+printk.devkmsg=on ftrace_dump_on_oops swiotlb=1 dummy_hcd.num=0
+rcupdate.rcu_expedited=1 rcu_nocbs=0-7`.
+
+The live `/proc/cmdline` keeps that prefix and then **appends** bootloader
+properties (`prj_name=22716`, `sprdboot.flash=emmc`, `lcd_base=9caa8000`,
+`lcd_size=1600x720`, `logo_bpix=24`, ...). So the bootloader rewrites the final
+cmdline; `/chosen/bootargs` alone is not guaranteed to survive.
+
+Therefore `clk_ignore_unused pd_ignore_unused` must go in **both** places:
+
+1. `ums9230-hulk.dts` `/chosen/bootargs` (done), and
+2. the rebuilt image cmdline (boot v4 cmdline and/or the vendor_boot vendor
+   cmdline). Suggested: `console=tty0 console=ttyS1,921600n8
+   clk_ignore_unused pd_ignore_unused` plus the stock `bootconfig` keywords.
+   Which of the two wins is not established; adding to both is free.
+
+The live cmdline also carries `lcd_base=9caa8000 lcd_size=1600x720
+logo_bpix=24` - a strong hint for the simple-framebuffer placeholders, but they
+stay placeholders until `/sdcard/portinfo/uboot_log_hits.txt` confirms the
+base, geometry, stride and format.
+
+### Rebuild recipe (host only; not run)
+
+1. `boot.img`: `mkbootimg --header_version 4 --kernel arch/arm64/boot/Image
+   --cmdline "<flags>" -o boot.img` (no ramdisk, no dtb).
+2. `vendor_boot.img`: `mkbootimg --header_version 4 --vendor_boot
+   vendor_boot.img --vendor_ramdisk stock/vendor_boot/vendor_ramdisk00
+   --dtb ums9230-hulk.dtbo --vendor_cmdline "<flags> bootconfig bootconfig"
+   --pagesize 4096 --kernel_offset 0x8000 --ramdisk_offset 0x5400000
+   --dtb_offset 0x1f00000` (check the exact flag names of the host `mkbootimg`).
+3. Rebuild the DTBO wrapper around `ums9230-hulk.dtb` with the same header
+   fields as `stock/vendor_boot/dtb`.
+4. **AVB is not re-signed.** Both stock images are AVB-signed with the vendor
+   key, which we must not touch. The device is unlocked (`flash.locked=0`,
+   verity disabled), so unsigned images *should* boot, but this is
+   **unverified**; keep a known-good stock `boot.img`/`vendor_boot.img` to
+   restore.
+
 ## 3. Branch and commit discipline
 
 ```
