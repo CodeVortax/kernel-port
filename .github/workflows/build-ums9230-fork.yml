@@ -96,6 +96,7 @@ jobs:
                    CONFIG_FRAMEBUFFER_CONSOLE \
                    CONFIG_SERIAL_SPRD_CONSOLE \
                    CONFIG_BLK_DEV_INITRD CONFIG_RD_LZ4 \
+                   CONFIG_BOOT_CONFIG \
                    CONFIG_TMPFS CONFIG_DEVTMPFS \
                    CONFIG_ANDROID_BINDER_IPC \
                    CONFIG_PSTORE_RAM CONFIG_PSTORE_CONSOLE; do
