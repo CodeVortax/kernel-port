@@ -27,9 +27,38 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | M4 | Peripherals (pmic→reg→sdhci→usb→display→touch) | **TODO** | now mostly a board-DTS task on the fork |
 | M5 | Vendor blobs (camera/modem/WCN/GPU) | **BLOCKED** | 5.15 GKI ABI, out of scope |
 | F0 | Fork base pinned + overlay branch | **DONE** | `ums9230-mainline/linux` @ `4a5b97b8`; `overlay/` + pinned CI; branch `rmx3830/overlay` |
-| F1 | Overlay repo online + first CI run | **WIP** | `CodeVortax/kernel-port` pushed; run `48874275091` proved the Codeberg SHA fetch works, then exposed the missing `SPI_MASTER` dependency; fix pushed |
-| F2 | Host image packing | **DONE** | `scripts/pack-fork-images.sh` + `mkdtbo.py`; DTBO wrapper byte-identical to stock; not yet run with a real Image |
-| F3 | First hardware boot (framebuffer) | **TODO** | needs F1 artifacts + user flash; garbled-picture fallback `a8r8g8b8`/2880 |
+| F1 | Overlay repo online + first CI run | **DONE** | `CodeVortax/kernel-port` public; run `48875587768` green in 4m37s; artifact has `Image` 6,783,488 B + `ums9230-hulk.dtb` 42,400 B |
+| F2 | Host image packing | **WIP** | `scripts/pack-fork-images.sh` + `mkdtbo.py` ready, DTBO wrapper byte-identical to stock; CI now supplies a real `Image`, but the script has not been run |
+| F3 | First hardware boot (framebuffer) | **TODO** | needs F2 output + user flash; garbled-picture fallback `a8r8g8b8`/2880 |
+
+## Port progress by area
+
+**First boot ~70% · daily driver ~20% · vendor blobs 0% (blocked)**
+
+Rough estimates for the C51 scope, not a promise: `100%` means **built and
+verified on this phone**. A green CI build counts as partial for hardware
+rows; probe/boot evidence is what moves them. Update a row only when the
+evidence changes.
+
+| Part | % | State | What exists / what remains |
+|---|---:|---|---|
+| Overlay repo, CI, docs | 100 | **DONE** | public `CodeVortax/kernel-port`; run `48875587768` green; `Image` + DTB artifacts |
+| Pinned fork base | 100 | **DONE** | `ums9230-mainline/linux` @ `4a5b97b8` (Linux 7.1.0-rc1), imported only |
+| Board DTS (first-boot subset) | 80 | **WIP** | memory, UART1, `/chosen` framebuffer, ramoops, display disabled; T612 OPPs/rails/efuse, eMMC, USB and PMIC board wiring missing |
+| Kernel config fragment | 90 | **WIP** | config gate green: SPI/ADI/MFD/regulator/simpledrm/fbcon/pstore pinned; runtime probe untested |
+| Framebuffer console | 65 | **WIP** | simpledrm + `memory-region` path verified in source; 720x1600/stride/format is a guess; not seen on hardware |
+| `boot.img` / `vendor_boot.img` packing | 85 | **WIP** | stock offsets, `--base 0`, byte-identical DTBO wrapper, zero-padding; not yet run with the CI `Image` |
+| First hardware boot | 0 | **TODO** | not attempted; needs the packed images and a user flash |
+| PMIC / regulators (SC2730) | 60 | **WIP** | MFD + regulator + ADI build; T612 rail values and probe untested |
+| Storage (eMMC) | 30 | **TODO** | fork has `sdio0/1/3` `sdhci-r11` nodes disabled; board enable, rails and pinctrl for eMMC missing |
+| USB | 20 | **TODO** | SoC USB node exists in the fork; board role, phy and vbus untested |
+| Display (DPU/DSI) | 25 | **TODO** | fork DRM/DPU/DSI series builds; stack disabled for the first boot; no FT8057P-S panel driver |
+| Touch | 5 | **TODO** | no mainline driver; vendor wiring (SPI3, GPIO144/145) known |
+| Charger / battery / fuel gauge | 10 | **TODO** | upstream drivers are SC2731-only; SC2730 port needed |
+| Thermal | 30 | **TODO** | SoC thermal zones exist; C51 calibration/trip points unverified |
+| Audio | 10 | **TODO** | codec/DMA nodes in the fork; board wiring unverified |
+| Modem / camera / WiFi / GPU | 0 | **BLOCKED** | 5.15 vendor blobs; out of scope for 7.1 |
+| Userspace (postmarketOS) | 5 | **TODO** | stock vendor ramdisk for the first attempt; no minimal initramfs/rootfs yet |
 
 ---
 
@@ -74,6 +103,11 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
   replaced with the current fork/overlay line.
 - Meta repo now has `origin = https://github.com/CodeVortax/kernel-port`
   and is pushed on `rmx3830/overlay`, so the CI workflow can actually run.
+- CI: run `48875587768` is **green** (4m37s). The artifact contains
+  `Image` (6,783,488 B, valid ARM64 `Image`) and `ums9230-hulk.dtb`
+  (42,400 B); `build.log` has no `warning:`/`error:` lines. The config
+  artifact was empty because `actions/upload-artifact@v4` skips dotfiles by
+  default (`.config`); fixed with `include-hidden-files: true`.
 
 ### Verified / discovered
 
@@ -93,14 +127,14 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 
 ### Next
 
-1. Let the first Actions run finish: confirm Codeberg SHA fetch works from
-   GitHub and that `Image` + `ums9230-hulk.dtb` + the fragment build.
+1. ~~First Actions run~~ **done** — run `48875587768` green; the Codeberg
+   SHA fetch works and the artifact has `Image` + `ums9230-hulk.dtb`.
 2. Pack on the x86_64 host with `scripts/pack-fork-images.sh`.
 3. First boot (user flashes): expect the kernel log on the bootloader
    framebuffer via simpledrm. If the picture is garbled, try
    `format = "a8r8g8b8"` with `stride = <2880>`.
-4. Then SC2730 regulators + eMMC (model on the vendor hulk board DT), USB,
-   thermal, and the FT8057P-S panel/DPU.
+4. Then SC2730 regulators, eMMC (`sdio3` node + rails), USB, thermal, and
+   the FT8057P-S panel/DPU.
 
 ### Open questions
 

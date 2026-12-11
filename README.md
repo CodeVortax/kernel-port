@@ -8,6 +8,14 @@ The active line is now the pinned **`ums9230-mainline/linux`** fork
 DTS, a config fragment, the CI workflow and docs. The older `mainline-7.1`
 port is kept as a backup, not as the build target.
 
+## Progress
+
+**First boot ~70% · daily driver ~20% · vendor blobs 0% (blocked).**
+
+Per-part percentages with evidence and what remains are in
+[`PROGRESS.md`](PROGRESS.md#port-progress-by-area). CI is green and produces
+`Image` + `ums9230-hulk.dtb`; nothing has been booted on the phone yet.
+
 ## Layout
 
 | Path | What it is | Remote |

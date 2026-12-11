@@ -142,4 +142,5 @@ jobs:
         with:
           name: config-fork-${{ env.FORK_SHA }}-overlay-${{ github.sha }}
           retention-days: 7
+          include-hidden-files: true
           path: kernel/.config
