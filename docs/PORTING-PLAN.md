@@ -165,9 +165,12 @@ Therefore `clk_ignore_unused pd_ignore_unused` must go in **both** places:
 
 1. `ums9230-hulk.dts` `/chosen/bootargs` (done), and
 2. the rebuilt image cmdline (boot v4 cmdline and/or the vendor_boot vendor
-   cmdline). Suggested: `console=tty0 console=ttyS1,921600n8
-   clk_ignore_unused pd_ignore_unused` plus the stock `bootconfig` keywords.
-   Which of the two wins is not established; adding to both is free.
+   cmdline). Current DTS cmdline: `earlycon console=tty0 log_buf_len=4M
+   clk_ignore_unused pd_ignore_unused` (`earlycon` is enabled because
+   `SERIAL_SPRD_CONSOLE` selects `SERIAL_EARLYCON`; `log_buf_len=4M` is the
+   blind-debug recommendation from `DEVICE-FACTS.md`). For the image cmdline
+   use the same flags plus the stock `bootconfig` keywords. Which of the two
+   wins is not established; adding to both is free.
 
 The bootloader log carries `lcd_base=9caa8000 lcd_size=1600x720 logo_bpix=24`
 and also a `splashimage` at `0x97000000`. **We use `lcd_base` (`0x9caa8000`),

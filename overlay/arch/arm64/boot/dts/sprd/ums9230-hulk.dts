@@ -30,10 +30,12 @@
 		stdout-path = "serial1:921600n8";
 		/*
 		 * console=tty0 -> framebuffer console (simple-framebuffer below).
+		 * earlycon uses stdout-path (ttyS1) for the very first lines;
+		 * log_buf_len=4M keeps a full boot log for pstore/dmesg.
 		 * clk_ignore_unused/pd_ignore_unused keep the bootloader's clock
 		 * and power-domain state alive while the drivers are incomplete.
 		 */
-		bootargs = "console=tty0 clk_ignore_unused pd_ignore_unused";
+		bootargs = "earlycon console=tty0 log_buf_len=4M clk_ignore_unused pd_ignore_unused";
 
 		/*
 		 * Bootloader framebuffer, shown by simpledrm.
