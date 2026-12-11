@@ -169,10 +169,19 @@ Therefore `clk_ignore_unused pd_ignore_unused` must go in **both** places:
    clk_ignore_unused pd_ignore_unused` plus the stock `bootconfig` keywords.
    Which of the two wins is not established; adding to both is free.
 
-The live cmdline also carries `lcd_base=9caa8000 lcd_size=1600x720
-logo_bpix=24` - a strong hint for the simple-framebuffer placeholders, but they
-stay placeholders until `/sdcard/portinfo/uboot_log_hits.txt` confirms the
-base, geometry, stride and format.
+The bootloader log carries `lcd_base=9caa8000 lcd_size=1600x720 logo_bpix=24`
+and also a `splashimage` at `0x97000000`. **We use `lcd_base` (`0x9caa8000`),
+not splashimage** — the logo buffer is `0x13d8000` bytes (≈20 MB). The final
+bootloader cmdline starts with `earlycon console=ttyS1,921600n8`, then the DT
+bootargs, then the appended `androidboot.*`/`sprdboot.*` properties.
+
+`ums9230-hulk.dts` now describes it as `framebuffer-region@9caa8000` with
+`reg = <0x0 0x9caa8000 0x0 0x13d8000>` and a `simple-framebuffer` of
+720x1600, stride 2160, format `r8g8b8`.
+
+Stride and format are a **first guess**: `bpix 24` comes from the bootloader
+log, but the byte layout does not. If the first boot shows a garbled picture,
+the next try is `format = "a8r8g8b8"` with `stride = <2880>` (720 * 4).
 
 ### Rebuild recipe (host only; not run)
 

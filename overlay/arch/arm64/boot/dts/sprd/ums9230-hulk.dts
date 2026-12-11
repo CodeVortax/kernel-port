@@ -37,16 +37,22 @@
 
 		/*
 		 * Bootloader framebuffer, shown by simpledrm.
-		 * TODO: base/size and geometry are placeholders. Fill them from
-		 * /sdcard/portinfo/uboot_log_hits.txt - do not guess.
+		 * Base/size: lcd_base/lcd_size from the bootloader log.
+		 * Width/height: 720x1600 (lcd_size=1600x720).
 		 */
 		framebuffer {
 			compatible = "simple-framebuffer";
 			memory-region = <&framebuffer_region>;
-			width = <0>;		/* TODO */
-			height = <0>;		/* TODO */
-			stride = <0>;		/* TODO */
-			format = "";		/* TODO: e.g. "a8r8g8b8" */
+			width = <720>;
+			height = <1600>;
+			/*
+			 * GUESS: 720 px * 3 bytes = 2160. The bootloader log
+			 * gives bpix 24, but not the line layout. If the
+			 * picture is garbled, try format "a8r8g8b8" with
+			 * stride 2880 (720 * 4).
+			 */
+			stride = <2160>;
+			format = "r8g8b8";	/* GUESS: 24bpp, byte order unproven */
 			status = "okay";
 		};
 	};
@@ -63,12 +69,13 @@
 
 	reserved-memory {
 		/*
-		 * Framebuffer referenced above. Keep base/size in sync with
-		 * /chosen/framebuffer once the real values are known.
+		 * The bootloader's logo buffer, referenced by /chosen/framebuffer.
+		 * Base is lcd_base (0x9caa8000), not the log's splashimage
+		 * (0x97000000); size is lcd_size's buffer extent 0x13d8000.
 		 */
-		framebuffer_region: framebuffer-region@0 {
+		framebuffer_region: framebuffer-region@9caa8000 {
 			compatible = "framebuffer";
-			reg = <0x0 0x0 0x0 0x0>;	/* TODO: base + size */
+			reg = <0x0 0x9caa8000 0x0 0x13d8000>;
 			no-map;
 		};
 

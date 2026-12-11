@@ -273,8 +273,13 @@ container: `omnivision_tcm-modules`, `chipone-tddi-modules`, `himax_mmi-modules`
   CMA 48 MB + TOS + logo 20 MB + modem.
 - **ramoops/pstore: `0xfff80000`, size 256 KB** (`0x40000`), console/pmsg/record each 32 KB.
   This is the only crash channel available (no UART pads) — must be carried into the 7.1 DTS.
-- `logobuffer@9e000000`: `0x9caa8000` length `0x13d8000` (≈20 MB) — boot logo framebuffer;
-  useful for a very early framebuffer console.
+- `logobuffer@9e000000`: `0x9caa8000` length `0x13d8000` (≈20 MB) — boot logo
+  framebuffer, useful for a very early framebuffer console. The bootloader log
+  also names a `splashimage` at `0x97000000`; **the DTS uses `lcd_base`
+  (`0x9caa8000`), not splashimage**.
+- The final bootloader cmdline starts with
+  `earlycon console=ttyS1,921600n8`, then the DT bootargs and the appended
+  `androidboot.*`/`sprdboot.*` properties (see the full live line below).
 - `dmabuf,cma`: size `0x03000000` (48 MB).
 - Storage: **eMMC** `mmcblk0` + `mmcblk0boot0/1`; `by-name` map available
   (`boot_a` = `mmcblk0p36`, `avbmeta_rs_a/b` = p67/p68, …).
