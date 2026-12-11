@@ -33,6 +33,19 @@ CONFIG_DRM_FBDEV_EMULATION=y
 CONFIG_FB=y
 CONFIG_FRAMEBUFFER_CONSOLE=y
 
+# Userspace: the stock vendor_boot ramdisk is LZ4-compressed and has to be
+# unpacked as an initramfs.  Without BLK_DEV_INITRD/RD_LZ4 the kernel ignores
+# the ramdisk and panics after the console log; TMPFS/DEVTMPFS are required by
+# Android init.  Binder is kept for the stock Android services.
+CONFIG_BLK_DEV_INITRD=y
+CONFIG_BLK_DEV_RAM=y
+CONFIG_RD_GZIP=y
+CONFIG_RD_LZ4=y
+CONFIG_TMPFS=y
+CONFIG_DEVTMPFS=y
+CONFIG_DEVTMPFS_MOUNT=y
+CONFIG_ANDROID_BINDER_IPC=y
+
 # Crash channel: ramoops -> pstore (console + pmsg dumps)
 CONFIG_PSTORE=y
 CONFIG_PSTORE_RAM=y

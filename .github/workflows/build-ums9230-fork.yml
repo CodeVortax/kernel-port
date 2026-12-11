@@ -95,6 +95,8 @@ jobs:
                    CONFIG_DRM_SIMPLEDRM CONFIG_DRM_FBDEV_EMULATION \
                    CONFIG_FRAMEBUFFER_CONSOLE \
                    CONFIG_SERIAL_SPRD_CONSOLE \
+                   CONFIG_BLK_DEV_INITRD CONFIG_RD_LZ4 \
+                   CONFIG_TMPFS CONFIG_DEVTMPFS \
                    CONFIG_PSTORE_RAM CONFIG_PSTORE_CONSOLE; do
             grep -q "^$s=y" .config || { echo "missing $s"; exit 1; }
           done
