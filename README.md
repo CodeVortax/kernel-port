@@ -10,7 +10,7 @@ port is kept as a backup, not as the build target.
 
 ## Progress
 
-**First boot ~70% · daily driver ~20% · vendor blobs 0% (blocked).**
+**First-boot readiness ~75% · daily driver ~20% · vendor blobs 0% (blocked).**
 
 Per-part percentages with evidence and what remains are in
 [`PROGRESS.md`](PROGRESS.md#port-progress-by-area). CI is green and produces
@@ -88,8 +88,9 @@ git sparse-checkout disable
 - `AGENTS.md` — rules for the AI (or human) working here: git model, ground rules, done-criteria
 - `docs/DEVICE-FACTS.md` — verified facts about the SoC, board, stock images and the fork base
 - `docs/PORTING-PLAN.md` — the actual plan, milestones and packaging recipe
-- `scripts/` — upstream sync/build helpers plus the host-only image packer
-  (`pack-fork-images.sh`) and the stock-compatible DTBO wrapper (`mkdtbo.py`)
+- `scripts/` — upstream sync/build helpers plus the image packer
+  (`pack-fork-images.sh`; host or Termux with `scripts/tools/mkbootimg.py`)
+  and the stock-compatible DTBO wrapper (`mkdtbo.py`)
 
 ## Board (decided from the stock dump)
 

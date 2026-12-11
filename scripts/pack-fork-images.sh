@@ -16,7 +16,9 @@
 # signed: flashing them requires an unlocked bootloader.  You flash, not this
 # script.
 #
-# Host-side only: needs mkbootimg (AOSP) and python3.  Do not run in Termux.
+# Host-side tooling: needs mkbootimg (AOSP) or scripts/tools/mkbootimg.py,
+# plus python3.  Packing itself is userspace work and is fine in Termux;
+# kernel builds belong on an x86_64 host.
 
 set -eu
 
@@ -71,9 +73,18 @@ for f in "$kernel" "$dtb" \
 	[ -f "$f" ] || { echo "missing: $f" >&2; exit 1; }
 done
 
-command -v mkbootimg >/dev/null 2>&1 || {
-	echo "mkbootimg not found in PATH (AOSP system/tools/mkbootimg)" >&2
+if ! command -v mkbootimg >/dev/null 2>&1 &&
+   [ ! -f "$script_dir/tools/mkbootimg.py" ]; then
+	echo "mkbootimg not found in PATH and $script_dir/tools/mkbootimg.py is missing" >&2
 	exit 1
+fi
+
+run_mkbootimg() {
+	if command -v mkbootimg >/dev/null 2>&1; then
+		mkbootimg "$@"
+	else
+		python3 "$script_dir/tools/mkbootimg.py" "$@"
+	fi
 }
 
 mkdir -p "$out"
@@ -85,7 +96,7 @@ vendor_boot_img="$out/vendor_boot.img"
 python3 "$script_dir/mkdtbo.py" "$dtb" -o "$dtbo"
 
 # boot.img v4: one header page, then the raw Image.  No ramdisk, no signature.
-mkbootimg --header_version 4 \
+run_mkbootimg --header_version 4 \
 	--kernel "$kernel" \
 	--cmdline "$cmdline" \
 	-o "$boot_img"
@@ -93,7 +104,7 @@ mkbootimg --header_version 4 \
 # vendor_boot.img v4.  --base 0 is required: mkbootimg defaults to 0x10000000
 # and the stock header stores absolute addresses 0x8000 / 0x5400000 / 0x100 /
 # 0x1f00000, i.e. base 0.
-mkbootimg --header_version 4 \
+run_mkbootimg --header_version 4 \
 	--vendor_boot "$vendor_boot_img" \
 	--vendor_ramdisk "$stock/vendor_boot/vendor_ramdisk00" \
 	--dtb "$dtbo" \
@@ -134,10 +145,13 @@ pad_to "$boot_img" "$boot_size"
 pad_to "$vendor_boot_img" "$vendor_boot_size"
 
 if command -v unpack_bootimg >/dev/null 2>&1; then
+	tmp=$(mktemp -d)
+	mkdir -p "$tmp/boot" "$tmp/vendor"
 	echo "== boot.img =="
-	unpack_bootimg --boot_img "$boot_img" --out /dev/null 2>&1 | head -20 || true
+	unpack_bootimg --boot_img "$boot_img" --out "$tmp/boot" 2>&1 | head -20 || true
 	echo "== vendor_boot.img =="
-	unpack_bootimg --boot_img "$vendor_boot_img" --out /dev/null 2>&1 | head -30 || true
+	unpack_bootimg --boot_img "$vendor_boot_img" --out "$tmp/vendor" 2>&1 | head -30 || true
+	rm -rf "$tmp"
 fi
 
 echo

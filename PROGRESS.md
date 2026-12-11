@@ -27,13 +27,13 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | M4 | Peripherals (pmic→reg→sdhci→usb→display→touch) | **TODO** | now mostly a board-DTS task on the fork |
 | M5 | Vendor blobs (camera/modem/WCN/GPU) | **BLOCKED** | 5.15 GKI ABI, out of scope |
 | F0 | Fork base pinned + overlay branch | **DONE** | `ums9230-mainline/linux` @ `4a5b97b8`; `overlay/` + pinned CI; branch `rmx3830/overlay` |
-| F1 | Overlay repo online + first CI run | **DONE** | `CodeVortax/kernel-port` public; run `48875587768` green in 4m37s; artifact has `Image` 6,783,488 B + `ums9230-hulk.dtb` 42,400 B |
-| F2 | Host image packing | **WIP** | `scripts/pack-fork-images.sh` + `mkdtbo.py` ready, DTBO wrapper byte-identical to stock; CI now supplies a real `Image`, but the script has not been run |
-| F3 | First hardware boot (framebuffer) | **TODO** | needs F2 output + user flash; garbled-picture fallback `a8r8g8b8`/2880 |
+| F1 | Overlay repo online + first CI run | **DONE** | `CodeVortax/kernel-port` public; runs `48875587768` (4m37s) and `48877410113` (5m51s) green; artifacts have `Image` 6,783,488 B + `ums9230-hulk.dtb` 42,400 B + `.config` |
+| F2 | Image packing (boot/vendor_boot) | **DONE** | packed from run `48877410113` / commit `351764b`: `boot.img` 64 MiB (`91c746a4…`), `vendor_boot.img` 100 MiB (`36b70ccf…`); headers match stock; unsigned |
+| F3 | First hardware boot (framebuffer) | **TODO** | needs the F2 images + user flash; garbled-picture fallback `a8r8g8b8`/2880 |
 
 ## Port progress by area
 
-**First boot ~70% · daily driver ~20% · vendor blobs 0% (blocked)**
+**First-boot readiness ~75% · daily driver ~20% · vendor blobs 0% (blocked)**
 
 Rough estimates for the C51 scope, not a promise: `100%` means **built and
 verified on this phone**. A green CI build counts as partial for hardware
@@ -47,7 +47,7 @@ evidence changes.
 | Board DTS (first-boot subset) | 80 | **WIP** | memory, UART1, `/chosen` framebuffer, ramoops, display disabled; T612 OPPs/rails/efuse, eMMC, USB and PMIC board wiring missing |
 | Kernel config fragment | 90 | **WIP** | config gate green: SPI/ADI/MFD/regulator/simpledrm/fbcon/pstore pinned; runtime probe untested |
 | Framebuffer console | 65 | **WIP** | simpledrm + `memory-region` path verified in source; 720x1600/stride/format is a guess; not seen on hardware |
-| `boot.img` / `vendor_boot.img` packing | 85 | **WIP** | stock offsets, `--base 0`, byte-identical DTBO wrapper, zero-padding; not yet run with the CI `Image` |
+| `boot.img` / `vendor_boot.img` packing | 90 | **WIP** | packed and `unpack_bootimg`-verified against stock (v4 addresses, 36 MB vendor ramdisk, 57 B bootconfig); unsigned and not flashed |
 | First hardware boot | 0 | **TODO** | not attempted; needs the packed images and a user flash |
 | PMIC / regulators (SC2730) | 60 | **WIP** | MFD + regulator + ADI build; T612 rail values and probe untested |
 | Storage (eMMC) | 30 | **TODO** | fork has `sdio0/1/3` `sdhci-r11` nodes disabled; board enable, rails and pinctrl for eMMC missing |
@@ -107,7 +107,16 @@ evidence changes.
   `Image` (6,783,488 B, valid ARM64 `Image`) and `ums9230-hulk.dtb`
   (42,400 B); `build.log` has no `warning:`/`error:` lines. The config
   artifact was empty because `actions/upload-artifact@v4` skips dotfiles by
-  default (`.config`); fixed with `include-hidden-files: true`.
+  default (`.config`); fixed with `include-hidden-files: true`. Follow-up run
+  `48877410113` is green (5m51s) and uploads `.config` (17,028 B).
+- F2 packing: `scripts/pack-fork-images.sh` ran **in Termux** through the
+  bundled AOSP `scripts/tools/mkbootimg.py` (only the optional GKI import is
+  guarded). Packed `out/first-boot/boot.img` (64 MiB, sha256 `91c746a4…`)
+  and `vendor_boot.img` (100 MiB, `36b70ccf…`) from run `48877410113` /
+  commit `351764b`. `unpack_bootimg` matches the stock v4 layout: 6,783,488 B
+  kernel, 0 ramdisk, 4096 page, 36,140,521 B vendor ramdisk, 42,464 B DTBO,
+  57 B bootconfig, addresses `0x8000` / `0x5400000` / `0x100` / `0x1f00000`.
+  Not AVB-signed; zero-padded to the stock partition sizes.
 
 ### Verified / discovered
 
@@ -129,7 +138,8 @@ evidence changes.
 
 1. ~~First Actions run~~ **done** — run `48875587768` green; the Codeberg
    SHA fetch works and the artifact has `Image` + `ums9230-hulk.dtb`.
-2. Pack on the x86_64 host with `scripts/pack-fork-images.sh`.
+2. ~~Pack on the x86_64 host~~ **done** — images in `out/first-boot/`
+   (`boot.img`, `vendor_boot.img`), unsigned; see the F2 packing bullet.
 3. First boot (user flashes): expect the kernel log on the bootloader
    framebuffer via simpledrm. If the picture is garbled, try
    `format = "a8r8g8b8"` with `stride = <2880>`.

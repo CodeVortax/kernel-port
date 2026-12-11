@@ -128,8 +128,10 @@ charges, shows a console, maybe display+touch" device for a long time.
 
 Stock images live in `/storage/emulated/0/Compressed/stock/{boot,vendor_boot}.img`
 and are unpacked into `stock/`. `unpack_bootimg` and `avbtool` can read them in
-Termux; `mkbootimg` is **not** installed here, so image assembly belongs on the
-x86_64 host (see `~/porting/uka`, AIK). Nothing below was flashed.
+Termux. `mkbootimg` is not installed as a package, but the AOSP pure-Python
+packer is bundled at `scripts/tools/mkbootimg.py`, so image assembly now runs
+in Termux as well; kernel builds still belong on the x86_64 host. Nothing
+below was flashed.
 
 | image | header | payload | cmdline |
 |---|---|---|---|
@@ -174,13 +176,14 @@ Therefore `clk_ignore_unused pd_ignore_unused` goes in **both** places:
    defaults to the same flags plus the stock `bootconfig` keywords; duplicate
    `earlycon`/`console=` tokens are tolerated by the kernel.
 
-### Rebuild recipe (host only; not run)
+### Rebuild recipe (run 2026-12-11)
 
 `scripts/pack-fork-images.sh` implements the recipe below; `scripts/mkdtbo.py`
 builds the DTBO wrapper and reproduces `stock/vendor_boot/dtb` byte-for-byte
 when fed the stock FDT (checked 2026-12-11). The script zero-pads both outputs
 to the stock partition sizes, which also overwrites the stale vendor AVB
-footer. It never signs anything.
+footer. It never signs anything. If `mkbootimg` is not in `PATH` it falls back
+to `scripts/tools/mkbootimg.py` (AOSP, Apache-2.0).
 
 1. `boot.img`: `mkbootimg --header_version 4 --kernel arch/arm64/boot/Image
    --cmdline "<flags>" -o boot.img` (no ramdisk, no dtb). The stock image has
@@ -203,6 +206,34 @@ footer. It never signs anything.
    verity disabled), so unsigned images *should* boot, but this is
    **unverified**; keep a known-good stock `boot.img`/`vendor_boot.img` to
    restore.
+
+### Packed first-boot set (2026-12-11)
+
+Packed from overlay commit `351764b` / CI run `48877410113` (artifact
+`ums9230-hulk-fork-4a5b97b8...-overlay-351764b1`). The files are local under
+`out/first-boot/` and are **gitignored**; re-run the packer after a new CI
+build.
+
+| file | size | sha256 |
+|---|---:|---|
+| `out/first-boot/boot.img` | 64 MiB | `91c746a4091a0fb90a74dd1d61dce247f560f9019941f20761331d832f080e32` |
+| `out/first-boot/vendor_boot.img` | 100 MiB | `36b70ccfd242e028f18c48b9869ba28d2f7268009fac49a60be4289d20a117d9` |
+| `out/first-boot/ums9230-hulk.dtbo` | 42,464 B | `b6efa4df854adea12e255bb431a8e0218e19ce6fbae48e6a990ef4409a829236` |
+
+Source hashes: `Image` `6320d020...` (6,783,488 B), DTB `6852710e...`
+(42,400 B). `unpack_bootimg` confirms the stock v4 layout: kernel 6,783,488 B,
+ramdisk 0, pagesize 4096; vendor ramdisk 36,140,521 B, dtbo 42,464 B,
+bootconfig 57 B, addresses `0x8000` / `0x5400000` / `0x100` / `0x1f00000`.
+The images are zero-padded and **not AVB-signed**.
+
+User flashes (never run by the agent; keep the stock images to restore):
+
+```sh
+# phone in fastboot, unlocked bootloader
+fastboot flash boot out/first-boot/boot.img
+fastboot flash vendor_boot out/first-boot/vendor_boot.img
+fastboot reboot
+```
 
 The bootloader log carries `lcd_base=9caa8000 lcd_size=1600x720 logo_bpix=24`
 and also a `splashimage` at `0x97000000`. **We use `lcd_base` (`0x9caa8000`),
@@ -234,16 +265,13 @@ Updated 2026-12-11 (session 11): the port now uses the `ums9230-mainline/linux`
 fork as the driver base; this repo carries `overlay/` (board DTS, config
 fragment, CI workflow) plus docs.
 
-1. **Push `rmx3830/overlay` and run the CI once** to prove GitHub Actions can
-   fetch Codeberg at the pinned SHA, and that the Image + DTB + fragment
-   build. Fallback if Codeberg is blocked: a depth-1 source tarball as a
-   GitHub release asset.
-2. **Pack images on the x86_64 host** with `scripts/pack-fork-images.sh`
-   (`boot.img`, `vendor_boot.img`, DTBO). AVB is not re-signed; the device is
-   unlocked.
+1. ~~**Push `rmx3830/overlay` and run the CI once**~~ **done** — runs
+   `48875587768` and `48877410113` are green; the Codeberg SHA fetch works
+   and the artifacts contain `Image` + `ums9230-hulk.dtb`.
+2. ~~**Pack images**~~ **done** — `out/first-boot/{boot,vendor_boot}.img` +
+   DTBO, header-checked against stock (see §2a).
 3. **First boot** (user flashes): expect the kernel log on the bootloader
    framebuffer via simpledrm. If the picture is garbled, try
    `format = "a8r8g8b8"` with `stride = <2880>`.
-4. **After first light:** bring up the SC2730 regulators and eMMC (model on
-   the vendor hulk board DT), then USB, thermal, and finally the FT8057P-S
-   panel/DPU.
+4. **After first light:** bring up the SC2730 regulators, eMMC (`sdio3` node
+   + rails), then USB, thermal, and finally the FT8057P-S panel/DPU.
