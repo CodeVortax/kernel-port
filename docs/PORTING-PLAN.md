@@ -158,19 +158,51 @@ rcupdate.rcu_expedited=1 rcu_nocbs=0-7`.
 
 The live `/proc/cmdline` keeps that prefix and then **appends** bootloader
 properties (`prj_name=22716`, `sprdboot.flash=emmc`, `lcd_base=9caa8000`,
-`lcd_size=1600x720`, `logo_bpix=24`, ...). So the bootloader rewrites the final
-cmdline; `/chosen/bootargs` alone is not guaranteed to survive.
+`lcd_size=1600x720`, `logo_bpix=24`, ...). The vendor_boot vendor_cmdline
+(`console=ttyS1,115200n8 bootconfig bootconfig`) is **not** in the live
+cmdline, so the bootloader uses `/chosen/bootargs` as the base; putting the
+flags there is the reliable path. The image cmdlines are belt-and-braces.
 
-Therefore `clk_ignore_unused pd_ignore_unused` must go in **both** places:
+Therefore `clk_ignore_unused pd_ignore_unused` goes in **both** places:
 
 1. `ums9230-hulk.dts` `/chosen/bootargs` (done), and
 2. the rebuilt image cmdline (boot v4 cmdline and/or the vendor_boot vendor
    cmdline). Current DTS cmdline: `earlycon console=tty0 log_buf_len=4M
    clk_ignore_unused pd_ignore_unused` (`earlycon` is enabled because
    `SERIAL_SPRD_CONSOLE` selects `SERIAL_EARLYCON`; `log_buf_len=4M` is the
-   blind-debug recommendation from `DEVICE-FACTS.md`). For the image cmdline
-   use the same flags plus the stock `bootconfig` keywords. Which of the two
-   wins is not established; adding to both is free.
+   blind-debug recommendation from `DEVICE-FACTS.md`). The pack script
+   defaults to the same flags plus the stock `bootconfig` keywords; duplicate
+   `earlycon`/`console=` tokens are tolerated by the kernel.
+
+### Rebuild recipe (host only; not run)
+
+`scripts/pack-fork-images.sh` implements the recipe below; `scripts/mkdtbo.py`
+builds the DTBO wrapper and reproduces `stock/vendor_boot/dtb` byte-for-byte
+when fed the stock FDT (checked 2026-12-11). The script zero-pads both outputs
+to the stock partition sizes, which also overwrites the stale vendor AVB
+footer. It never signs anything.
+
+1. `boot.img`: `mkbootimg --header_version 4 --kernel arch/arm64/boot/Image
+   --cmdline "<flags>" -o boot.img` (no ramdisk, no dtb). The stock image has
+   an extra 16 KiB vendor signature block; ours does not. That is fine: the
+   header's signature size is 0, and the tail is zero-filled.
+2. `vendor_boot.img`: `mkbootimg --header_version 4 --vendor_boot
+   vendor_boot.img --vendor_ramdisk stock/vendor_boot/vendor_ramdisk00
+   --dtb ums9230-hulk.dtbo --vendor_cmdline "<flags> bootconfig bootconfig"
+   --vendor_bootconfig stock/vendor_boot/bootconfig --pagesize 4096
+   --base 0 --kernel_offset 0x8000 --ramdisk_offset 0x5400000
+   --tags_offset 0x100 --dtb_offset 0x1f00000`.
+   `--base 0` is **required**: mkbootimg defaults to `0x10000000`, while the
+   stock header stores absolute addresses `0x8000` / `0x5400000` / `0x100` /
+   `0x1f00000`, i.e. base 0.
+3. DTBO wrapper: 32 B header + 32 B entry (`dt_size`, `dt_offset`, `id`,
+   `rev`, `custom[4]=0`) + FDT at offset 64; page_size 2048, id/rev 0. Do not
+   substitute a generic `mkdtboimg.py` that page-aligns the FDT.
+4. **AVB is not re-signed.** Both stock images are AVB-signed with the vendor
+   key, which we must not touch. The device is unlocked (`flash.locked=0`,
+   verity disabled), so unsigned images *should* boot, but this is
+   **unverified**; keep a known-good stock `boot.img`/`vendor_boot.img` to
+   restore.
 
 The bootloader log carries `lcd_base=9caa8000 lcd_size=1600x720 logo_bpix=24`
 and also a `splashimage` at `0x97000000`. **We use `lcd_base` (`0x9caa8000`),
@@ -186,23 +218,6 @@ Stride and format are a **first guess**: `bpix 24` comes from the bootloader
 log, but the byte layout does not. If the first boot shows a garbled picture,
 the next try is `format = "a8r8g8b8"` with `stride = <2880>` (720 * 4).
 
-### Rebuild recipe (host only; not run)
-
-1. `boot.img`: `mkbootimg --header_version 4 --kernel arch/arm64/boot/Image
-   --cmdline "<flags>" -o boot.img` (no ramdisk, no dtb).
-2. `vendor_boot.img`: `mkbootimg --header_version 4 --vendor_boot
-   vendor_boot.img --vendor_ramdisk stock/vendor_boot/vendor_ramdisk00
-   --dtb ums9230-hulk.dtbo --vendor_cmdline "<flags> bootconfig bootconfig"
-   --pagesize 4096 --kernel_offset 0x8000 --ramdisk_offset 0x5400000
-   --dtb_offset 0x1f00000` (check the exact flag names of the host `mkbootimg`).
-3. Rebuild the DTBO wrapper around `ums9230-hulk.dtb` with the same header
-   fields as `stock/vendor_boot/dtb`.
-4. **AVB is not re-signed.** Both stock images are AVB-signed with the vendor
-   key, which we must not touch. The device is unlocked (`flash.locked=0`,
-   verity disabled), so unsigned images *should* boot, but this is
-   **unverified**; keep a known-good stock `boot.img`/`vendor_boot.img` to
-   restore.
-
 ## 3. Branch and commit discipline
 
 ```
@@ -215,11 +230,20 @@ Keep vendor sources untouched on their `realme/ums9230_v_15.0` branch — they a
 
 ## 4. Immediate next actions
 
-Updated 2026-12-08 (session 4): M0/S1/S2 done, M2a committed, M2b ported but unbuilt.
+Updated 2026-12-11 (session 11): the port now uses the `ums9230-mainline/linux`
+fork as the driver base; this repo carries `overlay/` (board DTS, config
+fragment, CI workflow) plus docs.
 
-1. **M2b follow-up:** add the clock-controller + syscon nodes to `ums9230.dtsi` (from the
-   vendor `ums9230/glbreg.dtsi`), otherwise the ported clock driver never probes.
-2. **M2c:** port `pinctrl-sprd-qogirl6.c` (976 L) and its binding.
-3. **M1 on an x86_64 laptop** — now the gate on everything: two commits are un-compiled.
-4. **Q5/Q6 (optional, user-run `!` commands):** root `dmesg`/`clk_summary`/`lsmod`, and the
-   live `/memory` reg, to confirm the 4 GB assumption.
+1. **Push `rmx3830/overlay` and run the CI once** to prove GitHub Actions can
+   fetch Codeberg at the pinned SHA, and that the Image + DTB + fragment
+   build. Fallback if Codeberg is blocked: a depth-1 source tarball as a
+   GitHub release asset.
+2. **Pack images on the x86_64 host** with `scripts/pack-fork-images.sh`
+   (`boot.img`, `vendor_boot.img`, DTBO). AVB is not re-signed; the device is
+   unlocked.
+3. **First boot** (user flashes): expect the kernel log on the bootloader
+   framebuffer via simpledrm. If the picture is garbled, try
+   `format = "a8r8g8b8"` with `stride = <2880>`.
+4. **After first light:** bring up the SC2730 regulators and eMMC (model on
+   the vendor hulk board DT), then USB, thermal, and finally the FT8057P-S
+   panel/DPU.
