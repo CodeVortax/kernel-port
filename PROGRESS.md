@@ -27,7 +27,7 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | M4 | Peripherals (pmic→reg→sdhci→usb→display→touch) | **TODO** | now mostly a board-DTS task on the fork |
 | M5 | Vendor blobs (camera/modem/WCN/GPU) | **BLOCKED** | 5.15 GKI ABI, out of scope |
 | F0 | Fork base pinned + overlay branch | **DONE** | `ums9230-mainline/linux` @ `4a5b97b8`; `overlay/` + pinned CI; branch `rmx3830/overlay` |
-| F1 | Overlay repo online + first CI run | **WIP** | `CodeVortax/kernel-port` created/pushed; Actions run confirms Codeberg SHA fetch + Image/DTB build |
+| F1 | Overlay repo online + first CI run | **WIP** | `CodeVortax/kernel-port` pushed; run `48874275091` proved the Codeberg SHA fetch works, then exposed the missing `SPI_MASTER` dependency; fix pushed |
 | F2 | Host image packing | **DONE** | `scripts/pack-fork-images.sh` + `mkdtbo.py`; DTBO wrapper byte-identical to stock; not yet run with a real Image |
 | F3 | First hardware boot (framebuffer) | **TODO** | needs F1 artifacts + user flash; garbled-picture fallback `a8r8g8b8`/2880 |
 
@@ -52,10 +52,14 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 - Bootargs now `earlycon console=tty0 log_buf_len=4M clk_ignore_unused
   pd_ignore_unused`. `earlycon` is free because `SERIAL_SPRD_CONSOLE` selects
   `SERIAL_EARLYCON`.
-- Fragment: added `CONFIG_SPI_SPRD_ADI=y`. That symbol is **not** in the fork
-  defconfig, so without it the SC2730 MFD/regulator could never probe even
-  though both were enabled (the same class of silent Kconfig drop as session
-  9). CI now asserts `SPI_SPRD_ADI`, `MFD_SC27XX_PMIC`, `REGULATOR_SC2730` and
+- Fragment: added the SC2730 bus chain. The first Actions run
+  (`48874275091`) proved the Codeberg SHA fetch works from the runner, then
+  failed at the new config gate: `SPI_SPRD_ADI`, `MFD_SC27XX_PMIC` and
+  `REGULATOR_SC2730` all sit under `if SPI_MASTER` and were dropped. The
+  fragment now sets `SPI`, `SPI_MASTER`, `HWSPINLOCK`, `SPI_SPRD_ADI`,
+  `MFD_SC27XX_PMIC`, `REGULATOR_SC2730`; the Verify step also prints the
+  dependency state.
+- CI now asserts `SPI_SPRD_ADI`, `MFD_SC27XX_PMIC`, `REGULATOR_SC2730` and
   `DRM_FBDEV_EMULATION`.
 - `scripts/mkdtbo.py`: reproduces the stock one-entry DTBO wrapper
   **byte-for-byte** from the stock FDT (32 B header + 32 B entry including
@@ -104,9 +108,9 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
   is disabled, but no test yet).
 - The stock Android vendor ramdisk's `init` may panic/reboot on 7.1 before
   the screen log can be read. Fallback: a tiny busybox initramfs (host-side).
-- Codeberg reachability from GitHub Actions. A local Termux fetch of the
-  pinned SHA timed out after 5 min on the slow link; that says nothing about
-  the runner.
+- Codeberg reachability from GitHub Actions: **resolved** — run
+  `48874275091` fetched the pinned SHA successfully. (A local Termux fetch
+  timed out on the slow link; that was not representative.)
 
 ---
 

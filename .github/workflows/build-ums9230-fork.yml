@@ -87,6 +87,8 @@ jobs:
       - name: Verify required config
         run: |
           cd kernel
+          echo "--- dependency state ---"
+          grep -E 'CONFIG_(SPI|SPI_MASTER|SPI_SLAVE|HWSPINLOCK|ARCH_SPRD|HAS_IOMEM|MFD_CORE|REGMAP_SPI|REGMAP_IRQ)(=| is not set)' .config || true
           for s in CONFIG_ARCH_SPRD CONFIG_SPRD_UMS9230_CLK \
                    CONFIG_SPI_SPRD_ADI CONFIG_MFD_SC27XX_PMIC \
                    CONFIG_REGULATOR_SC2730 \

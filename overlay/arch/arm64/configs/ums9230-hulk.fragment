@@ -13,7 +13,12 @@ CONFIG_PINCTRL_SPRD_UMS9230=y
 
 # SC2730 PMIC: the fork's MFD cells + regulator driver
 # The PMIC hangs off the Spreadtrum ADI controller, so that bus driver is
-# required too; without it the MFD/regulator below never probe.
+# required too; without it the MFD/regulator below never probe.  The ADI
+# controller and the MFD both sit under `if SPI_MASTER`, so keep the SPI
+# framework itself explicit instead of relying on defconfig.
+CONFIG_SPI=y
+CONFIG_SPI_MASTER=y
+CONFIG_HWSPINLOCK=y
 CONFIG_SPI_SPRD_ADI=y
 CONFIG_MFD_SC27XX_PMIC=y
 CONFIG_REGULATOR=y
