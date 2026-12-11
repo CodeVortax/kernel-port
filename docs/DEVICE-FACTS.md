@@ -81,6 +81,52 @@ Android (8508608, based on r450784e) clang version 14.0.7, LLD 14.0.7
 Extracted artefacts live in `kernel-port/stock/` (`vendor_boot/board.dts` is the decompiled
 base DT, `vendor_boot/dtb` the raw DTBO, `boot/kernel` the stock Image).
 
+### Packaging facts (verified 2026-12-11)
+
+- Stock `boot.img`: the 49,789,440 B kernel ends at 49,795,072; a **16 KiB
+  vendor signature block** follows; the AVB `vbmeta` (2368 B) starts at
+  49,811,456 and the image is padded to 64 MiB. The header's signature size
+  field is 0. A rebuilt `mkbootimg` image has no such block; zero-padding to
+  64 MiB also overwrites the old AVB footer.
+- Stock `vendor_boot.img`: header 2128 B inside a 4096-byte page, one-entry
+  vendor ramdisk table (108 B), ramdisk 36,140,521 B, DTBO 134,831 B,
+  bootconfig 57 B; AVB `vbmeta` (2240 B) at 36,290,560; padded to 100 MiB.
+- vendor_boot load addresses are kernel `0x8000`, ramdisk `0x5400000`, tags
+  `0x100`, DTBO `0x1f00000`. That is **base 0**; `mkbootimg`'s default base is
+  `0x10000000`, so a rebuild must pass `--base 0`.
+- The `dtb` field is a one-entry Android DTBO: 32 B `dt_table_header` + 32 B
+  `dt_table_entry` (`dt_size`, `dt_offset`, `id`, `rev`, `custom[4]`) + FDT at
+  offset 64, `page_size` 2048, id/rev 0. `scripts/mkdtbo.py` reproduces the
+  stock file byte-for-byte when fed the stock FDT.
+- The live `/proc/cmdline` starts with the DT `/chosen/bootargs`; the
+  vendor_boot vendor_cmdline (`console=ttyS1,115200n8 bootconfig bootconfig`)
+  is not present. The DT is the reliable cmdline base.
+
+## Fork base: `ums9230-mainline/linux` (7.1.0-rc1)
+
+The active port base is the canonical fork, pinned in the CI workflow:
+
+- Repo `https://codeberg.org/ums9230-mainline/linux`, branch `ums9230`,
+  pinned commit `4a5b97b821b846f9a25a99a4fdcb3040fd910965` (2026-05-18).
+- It already carries the UMS9230 clock driver (with resets), the QOGIRL6
+  pinctrl driver and binding, the SC2730 MFD/regulator, the ADI bus, the
+  opinionated DRM/DPU/DSI series, IOMMU and SIPC. Our `overlay/` only adds the
+  C51 board DTS, the config fragment and CI.
+- 7.1 source facts the overlay relies on:
+  - `/chosen` children are instantiated by `of_platform_default_populate_init`
+    through `of_get_compatible_child(of_chosen, "simple-framebuffer")`; the
+    node name is not significant, the compatible is.
+  - `simpledrm` (`drivers/gpu/drm/sysfb/simpledrm.c`) supports `memory-region`
+    via `of_reserved_mem_region_to_resource()` and accepts `"r8g8b8"` from
+    `SIMPLEFB_FORMATS`.
+  - `DRM_FBDEV_EMULATION` lives in `drivers/gpu/drm/clients/Kconfig` and
+    selects `FB_CORE`; `FRAMEBUFFER_CONSOLE` depends on `FB_CORE`.
+  - `SERIAL_SPRD_CONSOLE` selects `SERIAL_EARLYCON`, so `earlycon` works
+    without an extra symbol.
+  - `SPI_SPRD_ADI` (the SC2730's bus) is **not** in the fork defconfig; it must
+    be enabled explicitly.
+
+
 ## Vendor 5.15 tree (what a port has to replace)
 
 - 5.15.178, GKI-style: `build.config.gki.aarch64`, `arch/arm64/configs/defconfig` +

@@ -3,16 +3,24 @@
 Working area for porting a newer mainline kernel to the Realme C51.
 Source basis: Realme open source drop `RMX3830export_15.F.98` (Linux 5.15.178).
 
+The active line is now the pinned **`ums9230-mainline/linux`** fork
+(Linux 7.1.0-rc1) plus a small overlay: this repo carries only the C51 board
+DTS, a config fragment, the CI workflow and docs. The older `mainline-7.1`
+port is kept as a backup, not as the build target.
+
 ## Layout
 
 | Path | What it is | Remote |
 |---|---|---|
+| `overlay/` | C51 board DTS + config fragment, copied onto the fork by CI | this repo (`kernel-port`) |
+| `fork-base-src/` | pinned sparse/blobless clone of `ums9230-mainline/linux` (not a worktree) | Codeberg upstream |
 | `vendor-kernel-5.15/` | Realme/Unisoc 5.15.178 kernel source (GKI tree, `android13-5.15.123_r00` base) | `origin` = **your fork**, `realme` = upstream Realme |
 | `vendor-dt-modules-5.15/` | Realme modules + devicetree/BSP repo (`bsp/`, `vendor/oplus/`) | `origin` = **your fork**, `realme` = upstream Realme |
-| `mainline-7.1/` | Linux **7.1.13** (`linux-7.1.y`) — the port target | `origin` = **your fork `CodeVortax/linux`**, `upstream` = `gregkh/linux` |
+| `mainline-7.1/` | Linux **7.1.13** (`linux-7.1.y`) — backup of the earlier port line | `origin` = **your fork `CodeVortax/linux`**, `upstream` = `gregkh/linux` |
 
 GitHub repos under the account you selected, **CodeVortax**:
 
+- https://github.com/CodeVortax/kernel-port (this repo; active branch `rmx3830/overlay`)
 - https://github.com/CodeVortax/android_kernel_realme_ums9230 (fork, default branch `realme/ums9230_v_15.0`)
 - https://github.com/CodeVortax/android_kernel_modules_and_devicetree_realme_ums9230 (fork, same branch)
 - https://github.com/CodeVortax/linux (fork of `gregkh/linux`, carries `linux-7.1.y`)
@@ -23,8 +31,10 @@ Both vendor forks already existed on the account, so they were reused rather tha
 
 | Repo | Branch | Meaning |
 |---|---|---|
+| `kernel-port` | `rmx3830/overlay` | **active meta branch**: overlay DTS, fragment, CI, docs, scripts |
+| `kernel-port` | `master` | initial state only; work never happens directly on it |
 | `mainline-7.1` | `linux-7.1.y` | pristine tracking branch of upstream stable |
-| `mainline-7.1` | `rmx3830/linux-7.1` | **work happens here** — currently identical to 7.1.13 |
+| `mainline-7.1` | `rmx3830/linux-7.1` | backup of the earlier mainline port at `8cda2bac` |
 | `vendor-kernel-5.15` | `realme/ums9230_v_15.0` | vendor drop at `b5a613a` |
 | `vendor-dt-modules-5.15` | `realme/ums9230_v_15.0` | vendor drop at `090fbf4` |
 
@@ -33,14 +43,16 @@ reach your own forks.
 
 ## Working-tree sizes (sparse state)
 
-All three repos were cloned `--depth 1 --single-branch --filter=blob:none`. Current state
-(checked 2026-12-08):
+All kernel repos were cloned `--depth 1 --single-branch --filter=blob:none`. Current state
+(checked 2026-12-11):
 
 | Repo | Sparse? | Size on disk | Notes |
 |---|---|---|---|
+| `kernel-port` | no | small | this meta repo (docs, overlay, scripts) |
+| `fork-base-src` | **yes** | 68 MB | pinned `ums9230-mainline/linux` clone; never a worktree |
 | `vendor-kernel-5.15` | **no** | 1.5 GB | full working tree; sparse filter was disabled during session 2 so all of `drivers/**` is local |
 | `vendor-dt-modules-5.15` | **no** | 150 MB | full working tree |
-| `mainline-7.1` | **yes** | 211 MB | see paths below |
+| `mainline-7.1` | **yes** | 211 MB | see paths below; backup line |
 
 So for the vendor trees, `git show HEAD:path` is **not** needed — any file can be opened
 directly. If a path ever looks missing, check `git -C <repo> sparse-checkout list` (a
@@ -66,9 +78,10 @@ git sparse-checkout disable
 
 - `PROGRESS.md` — **living log**: milestone board, what was done, what is WIP, open questions
 - `AGENTS.md` — rules for the AI (or human) working here: git model, ground rules, done-criteria
-- `docs/DEVICE-FACTS.md` — verified facts about the SoC, board and kernel drop
-- `docs/PORTING-PLAN.md` — the actual plan, milestones and realities
-- `scripts/` — upstream sync and build helpers
+- `docs/DEVICE-FACTS.md` — verified facts about the SoC, board, stock images and the fork base
+- `docs/PORTING-PLAN.md` — the actual plan, milestones and packaging recipe
+- `scripts/` — upstream sync/build helpers plus the host-only image packer
+  (`pack-fork-images.sh`) and the stock-compatible DTBO wrapper (`mkdtbo.py`)
 
 ## Board (decided from the stock dump)
 

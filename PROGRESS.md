@@ -5,11 +5,14 @@ see `AGENTS.md` for the rules.
 
 Status legend: `DONE` · `WIP` · `BLOCKED` · `TODO`
 
-Current date (UTC): **2026-12-09**
+Current date (UTC): **2026-12-11**
 
 ---
 
 ## Milestone board
+
+The `M*` rows are the earlier mainline-port line, kept for history. The active
+line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 
 | ID | Milestone | Status | Notes |
 |---|---|---|---|
@@ -20,9 +23,90 @@ Current date (UTC): **2026-12-09**
 | M2a | `ums9230.dtsi` + board DTS in 7.1 | **DONE** | `5bbb8c59` + `1500825f` (memory) + `39b1ab47` (clock nodes); dtc-clean |
 | M2b | Clock driver `ums9230-clk.c` → 7.1 | **WIP** | `2decf47f` driver compiles clean in CI; DTS nodes in place; probe untested on hardware |
 | M2c | Pinctrl `qogirl6` → 7.1 | **DONE** | `67c8e67b`: 436-pin driver + core offsets + binding + DTS node; CI green, `pinctrl-sprd-qogirl6.o` compiled, zero warnings; pin groups deferred |
-| M3 | First hardware boot (blind) | **WIP** | M2/M2b/M2c done; SC2730 PMIC + regulator ported+DTS-in (CI validating `87bd66d0`); display/touch ports still missing |
-| M4 | Peripherals (pmic→reg→sdhci→usb→display→touch) | **TODO** | SC2730 *partial* upstream: MFD/ADC/NVMem/vibrator ok; regulator/RTC/WDT/EIC/charger/FG/LED/BLTC drivers are sc2731-only -> sc2730 ports still needed |
+| M3 | First hardware boot (blind) | **WIP** | superseded by the fork line; PMIC/regulator compile evidence kept above |
+| M4 | Peripherals (pmic→reg→sdhci→usb→display→touch) | **TODO** | now mostly a board-DTS task on the fork |
 | M5 | Vendor blobs (camera/modem/WCN/GPU) | **BLOCKED** | 5.15 GKI ABI, out of scope |
+| F0 | Fork base pinned + overlay branch | **DONE** | `ums9230-mainline/linux` @ `4a5b97b8`; `overlay/` + pinned CI; branch `rmx3830/overlay` |
+| F1 | Overlay repo online + first CI run | **WIP** | `CodeVortax/kernel-port` created/pushed; Actions run confirms Codeberg SHA fetch + Image/DTB build |
+| F2 | Host image packing | **DONE** | `scripts/pack-fork-images.sh` + `mkdtbo.py`; DTBO wrapper byte-identical to stock; not yet run with a real Image |
+| F3 | First hardware boot (framebuffer) | **TODO** | needs F1 artifacts + user flash; garbled-picture fallback `a8r8g8b8`/2880 |
+
+---
+
+## 2026-12-11 — session 11: framebuffer, ADI bus, packaging scripts, repo online
+
+### Done
+
+- Filled the framebuffer from the bootloader log: `framebuffer-region@9caa8000`
+  (`lcd_base`, size `0x13d8000`, `no-map`) and a `/chosen/framebuffer`
+  simple-framebuffer at 720x1600, stride 2160, format `r8g8b8`. DTS checked
+  with `cpp`+`dtc` against the fork: exit 0, only the five pre-existing fork
+  warnings. Merged DTB read back: `chosen/framebuffer`, UART1 okay,
+  DPU/DSI/display-subsystem disabled, and the framebuffer region does not
+  overlap any of the fork's reserved-memory.
+- Verified the 7.1 source path the framebuffer depends on: simpledrm accepts
+  `memory-region` (`of_reserved_mem_region_to_resource`) and `"r8g8b8"` is in
+  `SIMPLEFB_FORMATS`; `/chosen` children are instantiated by
+  `of_platform_default_populate_init` via `of_get_compatible_child()`. The
+  fork's Reeder board uses the same framebuffer/memory-region pattern.
+- Bootargs now `earlycon console=tty0 log_buf_len=4M clk_ignore_unused
+  pd_ignore_unused`. `earlycon` is free because `SERIAL_SPRD_CONSOLE` selects
+  `SERIAL_EARLYCON`.
+- Fragment: added `CONFIG_SPI_SPRD_ADI=y`. That symbol is **not** in the fork
+  defconfig, so without it the SC2730 MFD/regulator could never probe even
+  though both were enabled (the same class of silent Kconfig drop as session
+  9). CI now asserts `SPI_SPRD_ADI`, `MFD_SC27XX_PMIC`, `REGULATOR_SC2730` and
+  `DRM_FBDEV_EMULATION`.
+- `scripts/mkdtbo.py`: reproduces the stock one-entry DTBO wrapper
+  **byte-for-byte** from the stock FDT (32 B header + 32 B entry including
+  `custom[4]` + FDT at offset 64, `page_size` 2048).
+- `scripts/pack-fork-images.sh`: builds `boot.img` + `vendor_boot.img` with
+  `mkbootimg`; passes `--base 0` (the tool's `0x10000000` default would break
+  the stock load addresses), reuses the stock vendor ramdisk/bootconfig and
+  offsets, and zero-pads to 64 MiB / 100 MiB so the stale vendor AVB footer
+  cannot survive a short flash. It does not sign anything.
+- Docs: `PORTING-PLAN` §2a updated (live-cmdline evidence, `--base 0`, the
+  32-byte DTBO entry, zero-padding) and the stale session-4 "next actions"
+  replaced with the current fork/overlay line.
+- Meta repo now has `origin = https://github.com/CodeVortax/kernel-port`
+  and is pushed on `rmx3830/overlay`, so the CI workflow can actually run.
+
+### Verified / discovered
+
+- The live `/proc/cmdline` starts with the DT `/chosen/bootargs`; the
+  vendor_boot vendor_cmdline (`console=ttyS1,115200n8 bootconfig bootconfig`)
+  is **not** in it. The DT is the reliable cmdline base.
+- Stock `boot.img`: the 49,789,440 B kernel ends at 49,795,072; a 16 KiB
+  vendor signature block follows; AVB `vbmeta` (2368 B) at 49,811,456;
+  partition padded to 64 MiB. Header signature size is 0.
+- Stock `vendor_boot.img`: AVB `vbmeta` (2240 B) at 36,290,560; padded to
+  100 MiB. Load addresses are `0x8000` / `0x5400000` / `0x100` / `0x1f00000`
+  (i.e. base 0).
+- The DTBO `dt_table_entry` is 32 bytes (`dt_size`, `dt_offset`, `id`, `rev`,
+  `custom[4]`), not 16. A 16-byte entry puts the FDT at 0x30 and is malformed.
+- `mkbootimg`'s `--base` default is `0x10000000`; the stock vendor_boot
+  addresses imply `--base 0`.
+
+### Next
+
+1. Let the first Actions run finish: confirm Codeberg SHA fetch works from
+   GitHub and that `Image` + `ums9230-hulk.dtb` + the fragment build.
+2. Pack on the x86_64 host with `scripts/pack-fork-images.sh`.
+3. First boot (user flashes): expect the kernel log on the bootloader
+   framebuffer via simpledrm. If the picture is garbled, try
+   `format = "a8r8g8b8"` with `stride = <2880>`.
+4. Then SC2730 regulators + eMMC (model on the vendor hulk board DT), USB,
+   thermal, and the FT8057P-S panel/DPU.
+
+### Open questions
+
+- Unsigned AVB acceptance is still unverified (device is unlocked and verity
+  is disabled, but no test yet).
+- The stock Android vendor ramdisk's `init` may panic/reboot on 7.1 before
+  the screen log can be read. Fallback: a tiny busybox initramfs (host-side).
+- Codeberg reachability from GitHub Actions. A local Termux fetch of the
+  pinned SHA timed out after 5 min on the slow link; that says nothing about
+  the runner.
 
 ---
 
