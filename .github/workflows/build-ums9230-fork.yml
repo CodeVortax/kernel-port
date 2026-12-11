@@ -97,6 +97,7 @@ jobs:
                    CONFIG_SERIAL_SPRD_CONSOLE \
                    CONFIG_BLK_DEV_INITRD CONFIG_RD_LZ4 \
                    CONFIG_TMPFS CONFIG_DEVTMPFS \
+                   CONFIG_ANDROID_BINDER_IPC \
                    CONFIG_PSTORE_RAM CONFIG_PSTORE_CONSOLE; do
             grep -q "^$s=y" .config || { echo "missing $s"; exit 1; }
           done
