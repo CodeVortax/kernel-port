@@ -29,13 +29,18 @@
 		/* ttyS1 @ 921600n8, as left by the stock bootloader. */
 		stdout-path = "serial1:921600n8";
 		/*
+		 * Keep the stock Android boot flags (init=/init, root=/dev/ram0,
+		 * firmware_class.path, loop.max_part) so the stock vendor ramdisk
+		 * can start.  Replace the stock loglevel=1 with ignore_loglevel so
+		 * the whole boot log is visible on the framebuffer.
+		 *
 		 * console=tty0 -> framebuffer console (simple-framebuffer below).
 		 * earlycon uses stdout-path (ttyS1) for the very first lines;
 		 * log_buf_len=4M keeps a full boot log for pstore/dmesg.
 		 * clk_ignore_unused/pd_ignore_unused keep the bootloader's clock
 		 * and power-domain state alive while the drivers are incomplete.
 		 */
-		bootargs = "earlycon console=tty0 log_buf_len=4M clk_ignore_unused pd_ignore_unused";
+		bootargs = "earlycon console=tty0 console=ttyS1,921600n8 ignore_loglevel log_buf_len=4M loop.max_part=7 firmware_class.path=/odm/firmware,/vendor/firmware init=/init root=/dev/ram0 rw printk.devkmsg=on ftrace_dump_on_oops swiotlb=1 dummy_hcd.num=0 rcupdate.rcu_expedited=1 rcu_nocbs=0-7 kpti=0 clk_ignore_unused pd_ignore_unused";
 
 		/*
 		 * Bootloader framebuffer, shown by simpledrm.

@@ -9,7 +9,8 @@
 #
 # The board DTS /chosen/bootargs is the cmdline the stock bootloader actually
 # uses (the stock vendor_boot vendor_cmdline does not show up in /proc/cmdline),
-# so the flags live there and the image cmdlines stay stock-like.
+# so the flags live there; the image cmdlines mirror them as belt-and-braces,
+# including the stock init=/init and root=/dev/ram0 flags.
 #
 # Both outputs are padded with zeros to the stock partition sizes so a stale
 # AVB footer from the vendor image cannot survive the flash.  They are NOT
@@ -29,7 +30,7 @@ kernel=
 dtb=
 out=
 stock="$repo_root/stock"
-cmdline="earlycon console=tty0 console=ttyS1,921600n8 log_buf_len=4M clk_ignore_unused pd_ignore_unused"
+cmdline="earlycon console=tty0 console=ttyS1,921600n8 ignore_loglevel log_buf_len=4M loop.max_part=7 firmware_class.path=/odm/firmware,/vendor/firmware init=/init root=/dev/ram0 rw printk.devkmsg=on ftrace_dump_on_oops swiotlb=1 dummy_hcd.num=0 rcupdate.rcu_expedited=1 rcu_nocbs=0-7 kpti=0 clk_ignore_unused pd_ignore_unused"
 vendor_cmdline=
 boot_size=64M
 vendor_boot_size=100M
