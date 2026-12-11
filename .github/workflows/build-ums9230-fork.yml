@@ -82,13 +82,16 @@ jobs:
           ./scripts/kconfig/merge_config.sh -m arch/arm64/configs/ums9230-hulk.fragment
           make ARCH=arm64 LLVM=1 olddefconfig
           echo "--- relevant config ---"
-          grep -E 'CONFIG_(ARCH_SPRD|SPRD_COMMON_CLK|SPRD_UMS9230_CLK|PINCTRL_SPRD_UMS9230|MFD_SC27XX_PMIC|REGULATOR_SC2730|SERIAL_SPRD|DRM=|DRM_SIMPLEDRM|DRM_FBDEV_EMULATION|FRAMEBUFFER_CONSOLE|PSTORE)' .config
+          grep -E 'CONFIG_(ARCH_SPRD|SPRD_COMMON_CLK|SPRD_UMS9230_CLK|PINCTRL_SPRD_UMS9230|SPI_SPRD_ADI|MFD_SC27XX_PMIC|REGULATOR_SC2730|SERIAL_SPRD|DRM=|DRM_SIMPLEDRM|DRM_FBDEV_EMULATION|FRAMEBUFFER_CONSOLE|PSTORE)' .config
 
       - name: Verify required config
         run: |
           cd kernel
           for s in CONFIG_ARCH_SPRD CONFIG_SPRD_UMS9230_CLK \
-                   CONFIG_DRM_SIMPLEDRM CONFIG_FRAMEBUFFER_CONSOLE \
+                   CONFIG_SPI_SPRD_ADI CONFIG_MFD_SC27XX_PMIC \
+                   CONFIG_REGULATOR_SC2730 \
+                   CONFIG_DRM_SIMPLEDRM CONFIG_DRM_FBDEV_EMULATION \
+                   CONFIG_FRAMEBUFFER_CONSOLE \
                    CONFIG_SERIAL_SPRD_CONSOLE \
                    CONFIG_PSTORE_RAM CONFIG_PSTORE_CONSOLE; do
             grep -q "^$s=y" .config || { echo "missing $s"; exit 1; }

@@ -12,6 +12,9 @@ CONFIG_PINCTRL_SPRD=y
 CONFIG_PINCTRL_SPRD_UMS9230=y
 
 # SC2730 PMIC: the fork's MFD cells + regulator driver
+# The PMIC hangs off the Spreadtrum ADI controller, so that bus driver is
+# required too; without it the MFD/regulator below never probe.
+CONFIG_SPI_SPRD_ADI=y
 CONFIG_MFD_SC27XX_PMIC=y
 CONFIG_REGULATOR=y
 CONFIG_REGULATOR_SC2730=y
