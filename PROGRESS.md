@@ -27,13 +27,13 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | M4 | Peripherals (pmic→reg→sdhci→usb→display→touch) | **TODO** | now mostly a board-DTS task on the fork |
 | M5 | Vendor blobs (camera/modem/WCN/GPU) | **BLOCKED** | 5.15 GKI ABI, out of scope |
 | F0 | Fork base pinned + overlay branch | **DONE** | `ums9230-mainline/linux` @ `4a5b97b8`; `overlay/` + pinned CI; branch `rmx3830/overlay` |
-| F1 | Overlay repo online + first CI run | **DONE** | `CodeVortax/kernel-port` public; runs `48875587768` (4m37s) and `48877410113` (5m51s) green; artifacts have `Image` 6,783,488 B + `ums9230-hulk.dtb` 42,400 B + `.config` |
-| F2 | Image packing (boot/vendor_boot) | **DONE** | packed from run `48877410113` / commit `351764b`: `boot.img` 64 MiB (`91c746a4…`), `vendor_boot.img` 100 MiB (`36b70ccf…`); headers match stock; unsigned |
+| F1 | Overlay repo online + first CI run | **DONE** | `CodeVortax/kernel-port` public; runs `48875587768`, `48877410113` and `48881680613` (6m38s) green; final artifacts: `Image` 7,922,176 B, DTB 42,648 B, `.config` 17,827 B |
+| F2 | Image packing (boot/vendor_boot) | **DONE** | packed from run `48881680613` / commit `fb065d7`: `boot.img` 64 MiB (`d06e1d02…`), `vendor_boot.img` 100 MiB (`32cc739f…`); kernel + DTBO payloads hash-match; stock `init=/init` cmdline; unsigned |
 | F3 | First hardware boot (framebuffer) | **TODO** | needs the F2 images + user flash; garbled-picture fallback `a8r8g8b8`/2880 |
 
 ## Port progress by area
 
-**First-boot readiness ~75% · daily driver ~20% · vendor blobs 0% (blocked)**
+**First-boot readiness ~85% · daily driver ~20% · vendor blobs 0% (blocked)**
 
 Rough estimates for the C51 scope, not a promise: `100%` means **built and
 verified on this phone**. A green CI build counts as partial for hardware
@@ -42,12 +42,12 @@ evidence changes.
 
 | Part | % | State | What exists / what remains |
 |---|---:|---|---|
-| Overlay repo, CI, docs | 100 | **DONE** | public `CodeVortax/kernel-port`; run `48875587768` green; `Image` + DTB artifacts |
+| Overlay repo, CI, docs | 100 | **DONE** | public `CodeVortax/kernel-port`; run `48881680613` green; final `Image` + DTB + `.config` artifacts |
 | Pinned fork base | 100 | **DONE** | `ums9230-mainline/linux` @ `4a5b97b8` (Linux 7.1.0-rc1), imported only |
-| Board DTS (first-boot subset) | 80 | **WIP** | memory, UART1, `/chosen` framebuffer, ramoops, display disabled; T612 OPPs/rails/efuse, eMMC, USB and PMIC board wiring missing |
-| Kernel config fragment | 90 | **WIP** | config gate green: SPI/ADI/MFD/regulator/simpledrm/fbcon/pstore pinned; runtime probe untested |
+| Board DTS (first-boot subset) | 85 | **WIP** | memory, UART1, `/chosen` framebuffer, ramoops, display disabled; stock `init=/init`/`root=/dev/ram0` cmdline restored; T612 OPPs/rails/efuse, eMMC, USB and PMIC board wiring missing |
+| Kernel config fragment | 95 | **WIP** | CI gate green: SPI/ADI/MFD/regulator/simpledrm/fbcon/pstore + initramfs/LZ4/bootconfig/tmpfs/devtmpfs/NET/binder; runtime probe untested |
 | Framebuffer console | 65 | **WIP** | simpledrm + `memory-region` path verified in source; 720x1600/stride/format is a guess; not seen on hardware |
-| `boot.img` / `vendor_boot.img` packing | 90 | **WIP** | packed and `unpack_bootimg`-verified against stock (v4 addresses, 36 MB vendor ramdisk, 57 B bootconfig); unsigned and not flashed |
+| `boot.img` / `vendor_boot.img` packing | 95 | **WIP** | packed from run `48881680613` and payload-hash-verified (kernel + DTBO); v4 addresses, 36 MB vendor ramdisk, 57 B bootconfig; unsigned and not flashed |
 | First hardware boot | 0 | **TODO** | not attempted; needs the packed images and a user flash |
 | PMIC / regulators (SC2730) | 60 | **WIP** | MFD + regulator + ADI build; T612 rail values and probe untested |
 | Storage (eMMC) | 30 | **TODO** | fork has `sdio0/1/3` `sdhci-r11` nodes disabled; board enable, rails and pinctrl for eMMC missing |
@@ -58,7 +58,7 @@ evidence changes.
 | Thermal | 30 | **TODO** | SoC thermal zones exist; C51 calibration/trip points unverified |
 | Audio | 10 | **TODO** | codec/DMA nodes in the fork; board wiring unverified |
 | Modem / camera / WiFi / GPU | 0 | **BLOCKED** | 5.15 vendor blobs; out of scope for 7.1 |
-| Userspace (postmarketOS) | 5 | **TODO** | stock vendor ramdisk for the first attempt; no minimal initramfs/rootfs yet |
+| Userspace (postmarketOS) | 10 | **TODO** | stock vendor ramdisk can now be unpacked and run; no eMMC or Android base configs (cgroups/SELinux/ext4/loop) yet |
 
 ---
 
@@ -78,9 +78,26 @@ evidence changes.
   `SIMPLEFB_FORMATS`; `/chosen` children are instantiated by
   `of_platform_default_populate_init` via `of_get_compatible_child()`. The
   fork's Reeder board uses the same framebuffer/memory-region pattern.
-- Bootargs now `earlycon console=tty0 log_buf_len=4M clk_ignore_unused
-  pd_ignore_unused`. `earlycon` is free because `SERIAL_SPRD_CONSOLE` selects
+- Bootargs: the stock `/chosen/bootargs` keeps `init=/init root=/dev/ram0 rw`
+  (plus `firmware_class.path`, `loop.max_part=7`, `printk.devkmsg=on`,
+  `ftrace_dump_on_oops`, `swiotlb=1`, `dummy_hcd.num=0`,
+  `rcupdate.rcu_expedited=1`, `rcu_nocbs=0-7`); the earlier overlay had
+  replaced the line and dropped `init`, which would have left the stock
+  ramdisk with no init. It now adds `console=tty0`,
+  `console=ttyS1,921600n8`, `ignore_loglevel` (replacing `loglevel=1`),
+  `log_buf_len=4M`, `clk_ignore_unused` and `pd_ignore_unused`.
+  `earlycon` is free because `SERIAL_SPRD_CONSOLE` selects
   `SERIAL_EARLYCON`.
+- Config audit: the merged `.config` still had `BLK_DEV_INITRD`, `RD_LZ4`,
+  `TMPFS`, `DEVTMPFS`, `BOOT_CONFIG` and `NET` unset; the stock vendor
+  ramdisk is LZ4 legacy (`02214c18`), so the kernel would have ignored it and
+  panicked after the log. The fragment now sets `BLK_DEV_INITRD`,
+  `BLK_DEV_RAM`, `BOOT_CONFIG` (selects INITRD), `RD_GZIP`, `RD_LZ4`,
+  `TMPFS`, `DEVTMPFS`, `NET`, `ANDROID_BINDER_IPC` and `ANDROID_BINDERFS`;
+  `DEVTMPFS_MOUNT` stays off because Android init mounts it. The CI gate
+  asserts the set; run `48881229718` failed the new gate because binder was
+  dropped without `NET` (7.1 binder has netlink), which led to
+  `CONFIG_NET=y`.
 - Fragment: added the SC2730 bus chain. The first Actions run
   (`48874275091`) proved the Codeberg SHA fetch works from the runner, then
   failed at the new config gate: `SPI_SPRD_ADI`, `MFD_SC27XX_PMIC` and
@@ -109,20 +126,30 @@ evidence changes.
   artifact was empty because `actions/upload-artifact@v4` skips dotfiles by
   default (`.config`); fixed with `include-hidden-files: true`. Follow-up run
   `48877410113` is green (5m51s) and uploads `.config` (17,028 B).
+- Final CI run `48881680613` is green (6m38s): `Image` 7,922,176 B, DTB
+  42,648 B, `.config` 17,827 B; the new initramfs/bootconfig/NET/binder gate
+  passes (the Image grew from 6.78 MB to 7.92 MB with the userspace config).
 - F2 packing: `scripts/pack-fork-images.sh` ran **in Termux** through the
   bundled AOSP `scripts/tools/mkbootimg.py` (only the optional GKI import is
-  guarded). Packed `out/first-boot/boot.img` (64 MiB, sha256 `91c746a4…`)
-  and `vendor_boot.img` (100 MiB, `36b70ccf…`) from run `48877410113` /
-  commit `351764b`. `unpack_bootimg` matches the stock v4 layout: 6,783,488 B
-  kernel, 0 ramdisk, 4096 page, 36,140,521 B vendor ramdisk, 42,464 B DTBO,
-  57 B bootconfig, addresses `0x8000` / `0x5400000` / `0x100` / `0x1f00000`.
-  Not AVB-signed; zero-padded to the stock partition sizes.
+  guarded). Packed `out/first-boot/boot.img` (64 MiB, sha256 `d06e1d02…`)
+  and `vendor_boot.img` (100 MiB, `32cc739f…`) from run `48881680613` /
+  commit `fb065d7`. `unpack_bootimg` matches the stock v4 layout: 7,922,176 B
+  kernel, 0 ramdisk, 4096 page, 36,140,521 B vendor ramdisk, 42,712 B DTBO,
+  57 B bootconfig, addresses `0x8000` / `0x5400000` / `0x100` / `0x1f00000`;
+  the kernel and DTBO payloads hash-match the source `Image`/DTB. Not
+  AVB-signed; zero-padded to the stock partition sizes.
 
 ### Verified / discovered
 
 - The live `/proc/cmdline` starts with the DT `/chosen/bootargs`; the
   vendor_boot vendor_cmdline (`console=ttyS1,115200n8 bootconfig bootconfig`)
   is **not** in it. The DT is the reliable cmdline base.
+- The stock `/chosen/bootargs` contains `init=/init root=/dev/ram0 rw`;
+  replacing the property without those flags leaves the ramdisk with no init.
+  The overlay now preserves the stock flags.
+- The stock vendor ramdisk is LZ4 legacy (`02214c18`); the merged 7.1
+  `.config` had `BLK_DEV_INITRD`/`RD_LZ4`/`BOOT_CONFIG`/`TMPFS`/`DEVTMPFS`/
+  `NET` unset. 7.1 binder has no `ANDROID` menuconfig but depends on `NET`.
 - Stock `boot.img`: the 49,789,440 B kernel ends at 49,795,072; a 16 KiB
   vendor signature block follows; AVB `vbmeta` (2368 B) at 49,811,456;
   partition padded to 64 MiB. Header signature size is 0.
@@ -140,9 +167,12 @@ evidence changes.
    SHA fetch works and the artifact has `Image` + `ums9230-hulk.dtb`.
 2. ~~Pack on the x86_64 host~~ **done** — images in `out/first-boot/`
    (`boot.img`, `vendor_boot.img`), unsigned; see the F2 packing bullet.
-3. First boot (user flashes): expect the kernel log on the bootloader
-   framebuffer via simpledrm. If the picture is garbled, try
-   `format = "a8r8g8b8"` with `stride = <2880>`.
+3. First boot (user flashes the F2 images): expect the kernel log on the
+   bootloader framebuffer via simpledrm; the stock LZ4 ramdisk can now be
+   unpacked and `/init` runs. If the picture is garbled, try
+   `format = "a8r8g8b8"` with `stride = <2880>`. If the screen goes black
+   after the log, the stock Android init has no eMMC/Android base configs;
+   capture the log and move to eMMC.
 4. Then SC2730 regulators, eMMC (`sdio3` node + rails), USB, thermal, and
    the FT8057P-S panel/DPU.
 
@@ -150,8 +180,12 @@ evidence changes.
 
 - Unsigned AVB acceptance is still unverified (device is unlocked and verity
   is disabled, but no test yet).
-- The stock Android vendor ramdisk's `init` may panic/reboot on 7.1 before
-  the screen log can be read. Fallback: a tiny busybox initramfs (host-side).
+- The stock Android init may still stop/reboot after the kernel log: the
+  minimal 7.1 config lacks the Android base set
+  (`CGROUPS`, `SECURITY_SELINUX`, `EXT4_FS`/`F2FS_FS`, `BLK_DEV_LOOP`) and
+  there is no eMMC yet. The kernel can now unpack the ramdisk and run
+  `/init`; the log is the first-boot deliverable. Fallback: a tiny busybox
+  initramfs (host-side).
 - Codeberg reachability from GitHub Actions: **resolved** — run
   `48874275091` fetched the pinned SHA successfully. (A local Termux fetch
   timed out on the slow link; that was not representative.)

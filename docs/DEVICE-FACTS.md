@@ -101,6 +101,19 @@ base DT, `vendor_boot/dtb` the raw DTBO, `boot/kernel` the stock Image).
 - The live `/proc/cmdline` starts with the DT `/chosen/bootargs`; the
   vendor_boot vendor_cmdline (`console=ttyS1,115200n8 bootconfig bootconfig`)
   is not present. The DT is the reliable cmdline base.
+- **The stock `/chosen/bootargs` includes `init=/init root=/dev/ram0 rw`**
+  (plus `firmware_class.path`, `loop.max_part=7`, `loglevel=1`). Replacing the
+  bootargs without those flags leaves the stock vendor ramdisk with no init;
+  the overlay now keeps the stock flags and adds `ignore_loglevel` instead of
+  the quiet `loglevel=1`.
+- The stock `vendor_ramdisk00` is **LZ4 legacy** (`02214c18`, `file`:
+  "LZ4 compressed data (v0.1-v0.9)") and is the first-boot initramfs. The 7.1
+  `.config` must have `CONFIG_BLK_DEV_INITRD`, `CONFIG_RD_LZ4`,
+  `CONFIG_TMPFS`, `CONFIG_DEVTMPFS` and `CONFIG_BOOT_CONFIG`; the merged
+  config built on 2026-12-11 initially had **all of them unset**, which would
+  panic after the console log. The fragment and the CI gate now force them.
+  `CONFIG_BOOT_CONFIG` also supplies the stock bootconfig
+  (`androidboot.hardware=ums9230_hulk`, `androidboot.dtbo_idx=0`).
 
 ## Fork base: `ums9230-mainline/linux` (7.1.0-rc1)
 

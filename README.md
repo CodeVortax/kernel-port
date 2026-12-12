@@ -10,11 +10,12 @@ port is kept as a backup, not as the build target.
 
 ## Progress
 
-**First-boot readiness ~75% · daily driver ~20% · vendor blobs 0% (blocked).**
+**First-boot readiness ~85% · daily driver ~20% · vendor blobs 0% (blocked).**
 
 Per-part percentages with evidence and what remains are in
 [`PROGRESS.md`](PROGRESS.md#port-progress-by-area). CI is green and produces
-`Image` + `ums9230-hulk.dtb`; nothing has been booted on the phone yet.
+`Image` + `ums9230-hulk.dtb`; the first-boot `boot.img`/`vendor_boot.img` are
+packed and header-verified but nothing has been booted on the phone yet.
 
 ## Layout
 

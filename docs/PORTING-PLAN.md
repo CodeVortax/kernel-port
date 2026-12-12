@@ -169,10 +169,18 @@ Therefore `clk_ignore_unused pd_ignore_unused` goes in **both** places:
 
 1. `ums9230-hulk.dts` `/chosen/bootargs` (done), and
 2. the rebuilt image cmdline (boot v4 cmdline and/or the vendor_boot vendor
-   cmdline). Current DTS cmdline: `earlycon console=tty0 log_buf_len=4M
-   clk_ignore_unused pd_ignore_unused` (`earlycon` is enabled because
+   cmdline). Current DTS cmdline: `earlycon console=tty0
+   console=ttyS1,921600n8 ignore_loglevel log_buf_len=4M loop.max_part=7
+   firmware_class.path=/odm/firmware,/vendor/firmware init=/init
+   root=/dev/ram0 rw printk.devkmsg=on ftrace_dump_on_oops swiotlb=1
+   dummy_hcd.num=0 rcupdate.rcu_expedited=1 rcu_nocbs=0-7 kpti=0
+   clk_ignore_unused pd_ignore_unused`. It keeps the stock `init=/init` and
+   `root=/dev/ram0` (the stock ramdisk's init is `/init`; without it the
+   kernel panics), replaces the stock `loglevel=1` with `ignore_loglevel` so
+   the whole boot log reaches the framebuffer, and adds
+   `clk_ignore_unused`/`pd_ignore_unused`. `earlycon` is enabled because
    `SERIAL_SPRD_CONSOLE` selects `SERIAL_EARLYCON`; `log_buf_len=4M` is the
-   blind-debug recommendation from `DEVICE-FACTS.md`). The pack script
+   blind-debug recommendation from `DEVICE-FACTS.md`. The pack script
    defaults to the same flags plus the stock `bootconfig` keywords; duplicate
    `earlycon`/`console=` tokens are tolerated by the kernel.
 
@@ -201,29 +209,40 @@ to `scripts/tools/mkbootimg.py` (AOSP, Apache-2.0).
 3. DTBO wrapper: 32 B header + 32 B entry (`dt_size`, `dt_offset`, `id`,
    `rev`, `custom[4]=0`) + FDT at offset 64; page_size 2048, id/rev 0. Do not
    substitute a generic `mkdtboimg.py` that page-aligns the FDT.
-4. **AVB is not re-signed.** Both stock images are AVB-signed with the vendor
+4. **Initramfs config:** the stock vendor ramdisk is LZ4 legacy
+   (`02214c18`). The built Image must have `CONFIG_BLK_DEV_INITRD`,
+   `CONFIG_RD_LZ4`, `CONFIG_BOOT_CONFIG`, `CONFIG_TMPFS`, `CONFIG_DEVTMPFS`,
+   `CONFIG_NET` and `CONFIG_ANDROID_BINDER_IPC`; the fragment sets these and
+   the CI gate asserts them. Without them the kernel ignores the ramdisk and
+   panics after the console log. `CONFIG_BOOT_CONFIG` parses the stock
+   `androidboot.hardware=ums9230_hulk` / `androidboot.dtbo_idx=0`; Android
+   init mounts devtmpfs itself, so `CONFIG_DEVTMPFS_MOUNT` stays off.
+5. **AVB is not re-signed.** Both stock images are AVB-signed with the vendor
    key, which we must not touch. The device is unlocked (`flash.locked=0`,
    verity disabled), so unsigned images *should* boot, but this is
    **unverified**; keep a known-good stock `boot.img`/`vendor_boot.img` to
    restore.
 
-### Packed first-boot set (2026-12-11)
+### Packed first-boot set (2026-12-12)
 
-Packed from overlay commit `351764b` / CI run `48877410113` (artifact
-`ums9230-hulk-fork-4a5b97b8...-overlay-351764b1`). The files are local under
+Packed from overlay commit `fb065d7` / CI run `48881680613` (artifact
+`ums9230-hulk-fork-4a5b97b8...-overlay-fb065d7c`). The files are local under
 `out/first-boot/` and are **gitignored**; re-run the packer after a new CI
 build.
 
 | file | size | sha256 |
 |---|---:|---|
-| `out/first-boot/boot.img` | 64 MiB | `91c746a4091a0fb90a74dd1d61dce247f560f9019941f20761331d832f080e32` |
-| `out/first-boot/vendor_boot.img` | 100 MiB | `36b70ccfd242e028f18c48b9869ba28d2f7268009fac49a60be4289d20a117d9` |
-| `out/first-boot/ums9230-hulk.dtbo` | 42,464 B | `b6efa4df854adea12e255bb431a8e0218e19ce6fbae48e6a990ef4409a829236` |
+| `out/first-boot/boot.img` | 64 MiB | `d06e1d0224ad3e67695d6eb8166d2a7573db4995dd6558da46cfb786628dc22a` |
+| `out/first-boot/vendor_boot.img` | 100 MiB | `32cc739fc0b92c650b66767a3f091d62c66fef571e74b2d9020cb10d955c3430` |
+| `out/first-boot/ums9230-hulk.dtbo` | 42,712 B | `f9a09f5518f6afef49318f0a606ed594f0a1966cee0b265cf35680f6bb84d115` |
 
-Source hashes: `Image` `6320d020...` (6,783,488 B), DTB `6852710e...`
-(42,400 B). `unpack_bootimg` confirms the stock v4 layout: kernel 6,783,488 B,
-ramdisk 0, pagesize 4096; vendor ramdisk 36,140,521 B, dtbo 42,464 B,
-bootconfig 57 B, addresses `0x8000` / `0x5400000` / `0x100` / `0x1f00000`.
+Source hashes: `Image` `020b299d...` (7,922,176 B), DTB `5df74bd4...`
+(42,648 B). The boot payload and the DTBO FDT were diffed back to those
+source files (hashes match). `unpack_bootimg` confirms the stock v4 layout:
+kernel 7,922,176 B, ramdisk 0, pagesize 4096; vendor ramdisk 36,140,521 B,
+dtbo 42,712 B, bootconfig 57 B, addresses `0x8000` / `0x5400000` / `0x100` /
+`0x1f00000`. The packed cmdline is the full stock-preserving line above,
+including `init=/init root=/dev/ram0 rw` and `ignore_loglevel`.
 The images are zero-padded and **not AVB-signed**.
 
 User flashes (never run by the agent; keep the stock images to restore):
@@ -261,17 +280,22 @@ Keep vendor sources untouched on their `realme/ums9230_v_15.0` branch — they a
 
 ## 4. Immediate next actions
 
-Updated 2026-12-11 (session 11): the port now uses the `ums9230-mainline/linux`
+Updated 2026-12-12 (session 11): the port now uses the `ums9230-mainline/linux`
 fork as the driver base; this repo carries `overlay/` (board DTS, config
 fragment, CI workflow) plus docs.
 
 1. ~~**Push `rmx3830/overlay` and run the CI once**~~ **done** — runs
-   `48875587768` and `48877410113` are green; the Codeberg SHA fetch works
-   and the artifacts contain `Image` + `ums9230-hulk.dtb`.
+   `48875587768`, `48877410113` and `48881680613` are green; the Codeberg SHA
+   fetch works and the final artifacts contain `Image` (7,922,176 B),
+   `ums9230-hulk.dtb` (42,648 B) and `.config`.
 2. ~~**Pack images**~~ **done** — `out/first-boot/{boot,vendor_boot}.img` +
-   DTBO, header-checked against stock (see §2a).
+   DTBO from commit `fb065d7`, header- and payload-checked against the source
+   `Image`/DTB (see §2a). The stock `init=/init root=/dev/ram0` cmdline is
+   restored and the initramfs/LZ4/bootconfig config is enabled.
 3. **First boot** (user flashes): expect the kernel log on the bootloader
-   framebuffer via simpledrm. If the picture is garbled, try
-   `format = "a8r8g8b8"` with `stride = <2880>`.
+   framebuffer via simpledrm; the stock LZ4 ramdisk can now be unpacked and
+   `/init` runs. If the picture is garbled, try `format = "a8r8g8b8"` with
+   `stride = <2880>`. If it goes black after the log, the stock Android init
+   has no eMMC/Android base configs yet — capture the log and move to eMMC.
 4. **After first light:** bring up the SC2730 regulators, eMMC (`sdio3` node
    + rails), then USB, thermal, and finally the FT8057P-S panel/DPU.
