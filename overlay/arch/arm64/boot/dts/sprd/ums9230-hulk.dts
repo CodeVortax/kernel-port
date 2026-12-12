@@ -23,6 +23,7 @@
 
 	aliases {
 		serial1 = &uart1;
+		mmc0 = &sdio3;
 	};
 
 	chosen {
@@ -94,6 +95,17 @@
 			console-size = <0x8000>;
 			pmsg-size = <0x8000>;
 		};
+
+		/*
+		 * 48 MiB default CMA, matching the stock board's dmabuf,cma.
+		 * No fixed address: the kernel places it in free memory.
+		 */
+		linux,cma {
+			compatible = "shared-dma-pool";
+			size = <0x0 0x3000000>;
+			reusable;
+			linux,cma-default;
+		};
 	};
 };
 
@@ -103,6 +115,24 @@
  */
 &uart1 {
 	status = "okay";
+};
+
+/*
+ * eMMC. The stock board uses the SDHCI R11 controller at 0x201d0000 with an
+ * 8-bit bus, a 3.0 V VCC rail (vddemmccore) and no card-detect.  Keep the
+ * first bring-up at high-speed only: HS200/HS400 need the 1.8 V I/O rail and
+ * the vendor's HS400 PHY delays, and are a later optimisation.
+ */
+&sdio3 {
+	status = "okay";
+	bus-width = <8>;
+	non-removable;
+	cap-mmc-hw-reset;
+	vmmc-supply = <&vddemmccore>;
+	voltage-ranges = <3000 3000>;
+	no-sdio;
+	no-sd;
+	sprd,phy-delay-mmc-highspeed = <0x60 0x2e 0x2c 0x2c>;
 };
 
 /*
