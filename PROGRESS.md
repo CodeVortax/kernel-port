@@ -62,6 +62,27 @@ evidence changes.
 
 ---
 
+## 2026-12-12 — session 11 (continued): first-boot cmdline + initramfs fixes
+
+**State:** first-boot images packed and verified; user flash is next.
+
+- Restored the stock `init=/init root=/dev/ram0 rw` (the overlay had replaced
+  the bootargs and dropped them) and replaced `loglevel=1` with
+  `ignore_loglevel`; the image cmdlines mirror the DTS.
+- The merged `.config` had `BLK_DEV_INITRD`, `RD_LZ4`, `BOOT_CONFIG`,
+  `TMPFS`, `DEVTMPFS` and `NET` unset; the stock ramdisk is LZ4 legacy, so it
+  could never be unpacked. The fragment + CI gate now require them. Binder
+  also needs `NET` in 7.1; gate run `48881229718` caught the silent drop.
+- Final CI run `48881680613` green (6m38s): `Image` 7,922,176 B, DTB
+  42,648 B, `.config` 17,827 B. Repacked from it: `boot.img` sha256
+  `d06e1d02…`, `vendor_boot.img` `32cc739f…`, DTBO `f9a09f55…`; kernel and
+  DTBO payloads hash-match the source `Image`/DTB (full hashes in
+  `docs/PORTING-PLAN.md` §2a).
+- **Next:** user flashes `out/first-boot/{boot,vendor_boot}.img`; expect the
+  log on the bootloader framebuffer. The stock Android init may still stop
+  after the log (no eMMC and no Android base configs); capture it and move to
+  eMMC.
+
 ## 2026-12-11 — session 11: framebuffer, ADI bus, packaging scripts, repo online
 
 ### Done
