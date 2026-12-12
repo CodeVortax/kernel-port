@@ -115,6 +115,30 @@ base DT, `vendor_boot/dtb` the raw DTBO, `boot/kernel` the stock Image).
   `CONFIG_BOOT_CONFIG` also supplies the stock bootconfig
   (`androidboot.hardware=ums9230_hulk`, `androidboot.dtbo_idx=0`).
 
+### Stock eMMC and Android first-stage mount (verified 2026-12-12)
+
+- The stock 5.15.178 config is embedded in `stock/boot/kernel`: the gzip
+  config sits between `IKCFG_ST` (offset 25,248,928) and `IKCFG_ED`
+  (25,293,061), 44,125 B compressed / 7,485 config lines. It is the Android
+  clang 14.0.7 build.
+- The stock eMMC node is `sdio3: sdio@201d0000`, compatible
+  `sprd,sdhci-r11`, IRQ 10, 8-bit, `non-removable`, `cap-mmc-hw-reset`;
+  `vmmc-supply` is `LDO_VDDEMMCCORE`, `voltage-ranges = <3000 3000>`; it has
+  the HS400/HS200/DDR52/HS phy-delay values and `supports-swcq`. There is
+  **no `vqmmc-supply`**. The LDO is 1.2–3.75 V and not always-on.
+- The stock first-stage fstab is
+  `vendor_ramdisk00:first_stage_ramdisk/fstab.ums9230_hulk`. It mounts
+  `system`, `system_ext`, `vendor`, `odm`, `product`, `vendor_dlkm` and
+  `system_dlkm` from **erofs** (system also has an ext4 entry) as `logical`,
+  `first_stage_mount`, `slotselect`, `avb=...`; `metadata` is f2fs/ext4.
+  The `super` partition is a dm-linear logical device.
+- Stock 5.15 config symbols relevant to that mount: `MMC=y`,
+  `MMC_BLOCK=y`, `MMC_BLOCK_MINORS=8`, `MMC_SDHCI_SPRD=m`, `MMC_HSQ=m`,
+  `MMC_CRYPTO=y`, `EROFS_FS=y`, `EXT4_FS=y`, `F2FS_FS=y`, `VFAT_FS=y`,
+  `EXFAT_FS=y`, `FUSE_FS=y`, `OVERLAY_FS=y`, `BLK_DEV_LOOP=y`, `MD=y`,
+  `BLK_DEV_DM=y`, `DM_CRYPT=y`, `DM_VERITY=y`, `CGROUPS=y`,
+  `SECURITY_SELINUX=y`, `DEFAULT_SECURITY_SELINUX=y`.
+
 ## Fork base: `ums9230-mainline/linux` (7.1.0-rc1)
 
 The active port base is the canonical fork, pinned in the CI workflow:
