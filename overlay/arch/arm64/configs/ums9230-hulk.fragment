@@ -1,8 +1,9 @@
 # First-boot config fragment for the Realme C51 (RMX3830 / UMS9230 HULK).
 # Merged on top of arch/arm64/configs/defconfig for the UMS9230 fork.
 #
-# The display stack stays off in DT (no FT8057P-S panel driver); the console
-# is the bootloader framebuffer via simpledrm.
+# The panel test enables the Unisoc DPU/DSI and the FT8057P-S panel driver;
+# the console is the DRM fbdev on the panel.  simpledrm stays compiled in as
+# a fallback, but its DT node is disabled on this branch.
 
 # Platform
 CONFIG_ARCH_SPRD=y
@@ -24,11 +25,15 @@ CONFIG_MFD_SC27XX_PMIC=y
 CONFIG_REGULATOR=y
 CONFIG_REGULATOR_SC2730=y
 
-# Console: UART (if pads are ever found) and the bootloader framebuffer
+# Console: UART (if pads are ever found) and the DPU/DSI panel framebuffer
 CONFIG_SERIAL_SPRD=y
 CONFIG_SERIAL_SPRD_CONSOLE=y
 CONFIG_DRM=y
 CONFIG_DRM_SIMPLEDRM=y
+CONFIG_DRM_SPRD=y
+CONFIG_DRM_PANEL_FOCALTECH_FT8057P_S_720_1600=y
+CONFIG_IOMMU_SUPPORT=y
+CONFIG_SPRD_IOMMU=y
 CONFIG_DRM_FBDEV_EMULATION=y
 CONFIG_FB=y
 CONFIG_FRAMEBUFFER_CONSOLE=y

@@ -34,7 +34,7 @@
 		 * can start.  Replace the stock loglevel=1 with ignore_loglevel so
 		 * the whole boot log is visible on the framebuffer.
 		 *
-		 * console=tty0 -> framebuffer console (simple-framebuffer below).
+		 * console=tty0 -> DRM fbdev console (DPU/DSI panel).
 		 * earlycon uses stdout-path (ttyS1) for the very first lines;
 		 * log_buf_len=4M keeps a full boot log for pstore/dmesg.
 		 * clk_ignore_unused/pd_ignore_unused keep the bootloader's clock
@@ -43,7 +43,9 @@
 		bootargs = "earlycon console=tty0 console=ttyS1,921600n8 ignore_loglevel log_buf_len=4M loop.max_part=7 firmware_class.path=/odm/firmware,/vendor/firmware init=/init root=/dev/ram0 rw printk.devkmsg=on ftrace_dump_on_oops swiotlb=1 dummy_hcd.num=0 rcupdate.rcu_expedited=1 rcu_nocbs=0-7 kpti=0 clk_ignore_unused pd_ignore_unused";
 
 		/*
-		 * Bootloader framebuffer, shown by simpledrm.
+		 * Bootloader framebuffer.  It is only a fallback: the panel
+		 * test uses the DPU/DSI driver, so simpledrm must not take
+		 * fb0 and keep the console away from the panel.
 		 * Base/size: lcd_base/lcd_size from the bootloader log.
 		 * Width/height: 720x1600 (lcd_size=1600x720).
 		 */
@@ -52,15 +54,9 @@
 			memory-region = <&framebuffer_region>;
 			width = <720>;
 			height = <1600>;
-			/*
-			 * GUESS: 720 px * 3 bytes = 2160. The bootloader log
-			 * gives bpix 24, but not the line layout. If the
-			 * picture is garbled, try format "a8r8g8b8" with
-			 * stride 2880 (720 * 4).
-			 */
 			stride = <2160>;
-			format = "r8g8b8";	/* GUESS: 24bpp, byte order unproven */
-			status = "okay";
+			format = "r8g8b8";
+			status = "disabled";
 		};
 	};
 
@@ -76,13 +72,15 @@
 
 	reserved-memory {
 		/*
-		 * The bootloader's logo buffer, referenced by /chosen/framebuffer.
-		 * Base is lcd_base (0x9caa8000), not the log's splashimage
-		 * (0x97000000); size is lcd_size's buffer extent 0x13d8000.
+		 * The bootloader's logo buffer, mapped to the DPU for the
+		 * initial scanout.  Base is lcd_base (0x9caa8000), not the
+		 * log's splashimage (0x97000000); size is lcd_size's buffer
+		 * extent 0x13d8000.
 		 */
 		framebuffer_region: framebuffer-region@9caa8000 {
 			compatible = "framebuffer";
 			reg = <0x0 0x9caa8000 0x0 0x13d8000>;
+			iommu-addresses = <&dpu 0x9caa8000 0x13d8000>;
 			no-map;
 		};
 
@@ -106,18 +104,40 @@
 };
 
 /*
- * No panel driver exists for this phone's FT8057P-S panel, and patch 13 of
- * the fork's DRM series reinitializes the DPU, which could blank the
- * bootloader framebuffer. Keep the whole display stack off for the first boot.
+ * Display: Unisoc DPU/DSI plus the FocalTech FT8057P-S panel.
+ *
+ * The panel command table is in the fork's panel driver
+ * (panel-focaltech-ft8057p-s-720x1600.c), generated from the vendor
+ * lcd_ft8057p_s_ld_mipi_hd.dtsi.  The stock board has no reset GPIO for
+ * this panel; the bootloader leaves it powered and out of reset.
  */
 &disp {
-	status = "disabled";
+	status = "okay";
 };
 
 &dpu {
-	status = "disabled";
+	memory-region = <&framebuffer_region>;
+	status = "okay";
 };
 
 &dsi {
-	status = "disabled";
+	status = "okay";
+
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	panel@0 {
+		compatible = "focaltech,ft8057p-s-720x1600-panel";
+		reg = <0>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&dsi_out>;
+			};
+		};
+	};
+};
+
+&dsi_out {
+	remote-endpoint = <&panel_in>;
 };
