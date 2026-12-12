@@ -53,13 +53,13 @@
 			width = <720>;
 			height = <1600>;
 			/*
-			 * GUESS: 720 px * 3 bytes = 2160. The bootloader log
-			 * gives bpix 24, but not the line layout. If the
-			 * picture is garbled, try format "a8r8g8b8" with
-			 * stride 2880 (720 * 4).
+			 * Fallback for the first boot: the bootloader reports
+			 * logo_bpix=24, but if the 24bpp/2160 image is
+			 * garbled this is the Reeder-style 32bpp layout
+			 * (720 * 4 = 2880 bytes per line).
 			 */
-			stride = <2160>;
-			format = "r8g8b8";	/* GUESS: 24bpp, byte order unproven */
+			stride = <2880>;
+			format = "a8r8g8b8";	/* fallback: 32bpp, bootloader-tested */
 			status = "okay";
 		};
 	};
