@@ -115,6 +115,30 @@ base DT, `vendor_boot/dtb` the raw DTBO, `boot/kernel` the stock Image).
   `CONFIG_BOOT_CONFIG` also supplies the stock bootconfig
   (`androidboot.hardware=ums9230_hulk`, `androidboot.dtbo_idx=0`).
 
+### Stock eMMC and Android first-stage mount (verified 2026-12-12)
+
+- The stock 5.15.178 config is embedded in `stock/boot/kernel`: the gzip
+  config sits between `IKCFG_ST` (offset 25,248,928) and `IKCFG_ED`
+  (25,293,061), 44,125 B compressed / 7,485 config lines. It is the Android
+  clang 14.0.7 build.
+- The stock eMMC node is `sdio3: sdio@201d0000`, compatible
+  `sprd,sdhci-r11`, IRQ 10, 8-bit, `non-removable`, `cap-mmc-hw-reset`;
+  `vmmc-supply` is `LDO_VDDEMMCCORE`, `voltage-ranges = <3000 3000>`; it has
+  the HS400/HS200/DDR52/HS phy-delay values and `supports-swcq`. There is
+  **no `vqmmc-supply`**. The LDO is 1.2–3.75 V and not always-on.
+- The stock first-stage fstab is
+  `vendor_ramdisk00:first_stage_ramdisk/fstab.ums9230_hulk`. It mounts
+  `system`, `system_ext`, `vendor`, `odm`, `product`, `vendor_dlkm` and
+  `system_dlkm` from **erofs** (system also has an ext4 entry) as `logical`,
+  `first_stage_mount`, `slotselect`, `avb=...`; `metadata` is f2fs/ext4.
+  The `super` partition is a dm-linear logical device.
+- Stock 5.15 config symbols relevant to that mount: `MMC=y`,
+  `MMC_BLOCK=y`, `MMC_BLOCK_MINORS=8`, `MMC_SDHCI_SPRD=m`, `MMC_HSQ=m`,
+  `MMC_CRYPTO=y`, `EROFS_FS=y`, `EXT4_FS=y`, `F2FS_FS=y`, `VFAT_FS=y`,
+  `EXFAT_FS=y`, `FUSE_FS=y`, `OVERLAY_FS=y`, `BLK_DEV_LOOP=y`, `MD=y`,
+  `BLK_DEV_DM=y`, `DM_CRYPT=y`, `DM_VERITY=y`, `CGROUPS=y`,
+  `SECURITY_SELINUX=y`, `DEFAULT_SECURITY_SELINUX=y`.
+
 ## Fork base: `ums9230-mainline/linux` (7.1.0-rc1)
 
 The active port base is the canonical fork, pinned in the CI workflow:
@@ -396,6 +420,36 @@ does the same across all regulators and must be avoided too. The bootloader then
 Consequence for the port: any 7.1 clock/regulator code that reads a register in a
 powered-down block will abort the same way. Gate reads on power-domain state rather than
 assuming the block is clocked.
+
+### USB (verified 2026-12-13)
+
+- Stock DT has a MUSB controller at `usb@64900000`, compatible
+  `sprd,qogirl6-musb`, IRQ 69, `dr-mode = "otg"`, and HS PHY
+  `hsphy@64570000`, compatible `sprd,qogirl6-phy`; the PHY rail is
+  `vddusb33`.
+- The fork already carries the drivers: `drivers/usb/musb/sprd.c` +
+  `sprd_dma.c` for `sprd,musb`, and `drivers/phy/phy-sprd-usb2.c` for
+  `sprd,ums9230-hsphy`. `ums9230.dtsi` has both `hsphy` and `usb` nodes
+  disabled, so the board enable is DTS plus `USB_MUSB_SPRD` /
+  `PHY_SPRD_USB2` config, not a driver port.
+- The C51's Type-C/charger role-switch wiring is not represented; the
+  USB test node is peripheral-only (`dr_mode = "peripheral"`).
+
+### Fuel gauge and battery (verified 2026-12-13)
+
+- Stock DT has `pmic_fgu: fgu@c00`, compatible
+  `sprd,sc27xx-fgu`, `sprd,sc2730-fgu`; battery-detect is PMIC EIC GPIO 3,
+  the ADC channels are `bat-temp` and `charge-vol`, and the calibration
+  cell is `fgu_calib`.
+- The fork already has the SC2730 fuel-gauge support in
+  `drivers/power/supply/sc27xx_fuel_gauge.c` (`sprd,sc2730-fgu`). It also
+  has the required PMIC ADC (`SC27XX_ADC`), eFuse (`NVMEM_SC27XX_EFUSE`)
+  and PMIC EIC GPIO (`GPIO_PMIC_EIC_SPRD`) drivers.
+- The C51 pack is ATL 4.45 V / 5000 mAh; the standard simple-battery
+  values are in the stock
+  `battery/HULK_REALME_ATL_4V45_5000mah.dtsi`.  The board DT keeps only
+  the standard OCV/resistance properties; vendor charge/JEITA properties
+  wait for a charger driver.
 
 ## Toolchain reality in this workspace
 
