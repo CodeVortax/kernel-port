@@ -451,6 +451,32 @@ assuming the block is clocked.
   the standard OCV/resistance properties; vendor charge/JEITA properties
   wait for a charger driver.
 
+### PMIC RTC and Type-C/PD (verified 2026-12-13)
+
+- Stock DT has `rtc@200`, compatible `sprd,sc2730-rtc`, `sprd,sc2731-rtc`,
+  IRQ 1 on the SC2730 MFD; the fork has `CONFIG_RTC_DRV_SC27XX`.
+- Stock DT splits the Type-C block into `typec@380` (`sprd,sc2730-typec`)
+  and `pd@e00` (`sprd,sc2730-pd`); the fork's `sc2730.dtsi` combines them as
+  `pmic_typec_pd: pd@e00` with regs `<0xe00>, <0x380>`.
+- The fork has `CONFIG_TYPEC_SC27XX_PD` / `drivers/usb/typec/tcpm/sc27xx_pd.c`;
+  TCPM gets a USB role switch only from the tcpc fwnode, and the C51 board DT
+  does not provide one, so MUSB stays peripheral-only even with Type-C/PD
+  enabled.
+- No mainline SC2730 charger/fast-charger driver is present yet; Type-C can
+  report cable/PD state but cannot charge.
+- SoC thermal: the fork has `drivers/thermal/sprd_thermal.c`, matching
+  `sprd,ums512-thermal` (the UMS9230 node lists it as a fallback). The fork's
+  `ums9230.dtsi` already has `ap_thm0`/`ap_thm2` and the `thermal-zones`
+  including CPU/GPU/ank trips; the board only needs the driver enabled.
+- Poweroff/restart: `sprd-sc27xx-spi.c` creates a `sc2730-poweroff`
+  platform device in its MFD cell list, so `CONFIG_POWER_RESET_SC27XX` is
+  enough; the mainline driver uses `platform_device_id`, not a DT node.
+- CPU DVFS: the fork has `drivers/cpufreq/sprd-cpufreq-v2.c` and the SoC dtsi
+  has `cpufreq: cpufreq` (`sprd,cpufreq-v2`) disabled, with cluster 0/1 DVFS
+  bins from the eFuse.  The driver reads the OPPs over the SMCCC DVFS calls
+  and registers CPU cooling devices, so `CPU_FREQ`, `ARM_SPRD_CPUFREQ_V2` and
+  `CPU_THERMAL` make the thermal cooling maps usable.
+
 ## Toolchain reality in this workspace
 
 `git`, `clang`, `make`, `gcc`, `dtc`, `fdtoverlay`, `unpack_bootimg`, `magiskboot`, `avbtool`
