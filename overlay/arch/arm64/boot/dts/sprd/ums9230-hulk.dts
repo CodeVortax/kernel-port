@@ -214,6 +214,16 @@
 };
 
 /*
+ * CPU DVFS.  The SoC dtsi has the cpufreq-v2 node disabled; the driver reads
+ * the cluster DVFS bins from the eFuse, registers the CPU OPPs and provides
+ * the CPU cooling devices used by the thermal zones.  This is the same DVFS
+ * block the stock firmware uses.
+ */
+&cpufreq {
+	status = "okay";
+};
+
+/*
  * No panel driver exists for this phone's FT8057P-S panel, and patch 13 of
  * the fork's DRM series reinitializes the DPU, which could blank the
  * bootloader framebuffer. Keep the whole display stack off for the first boot.

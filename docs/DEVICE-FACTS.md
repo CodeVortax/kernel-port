@@ -471,6 +471,11 @@ assuming the block is clocked.
 - Poweroff/restart: `sprd-sc27xx-spi.c` creates a `sc2730-poweroff`
   platform device in its MFD cell list, so `CONFIG_POWER_RESET_SC27XX` is
   enough; the mainline driver uses `platform_device_id`, not a DT node.
+- CPU DVFS: the fork has `drivers/cpufreq/sprd-cpufreq-v2.c` and the SoC dtsi
+  has `cpufreq: cpufreq` (`sprd,cpufreq-v2`) disabled, with cluster 0/1 DVFS
+  bins from the eFuse.  The driver reads the OPPs over the SMCCC DVFS calls
+  and registers CPU cooling devices, so `CPU_FREQ`, `ARM_SPRD_CPUFREQ_V2` and
+  `CPU_THERMAL` make the thermal cooling maps usable.
 
 ## Toolchain reality in this workspace
 
