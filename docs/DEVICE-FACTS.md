@@ -464,6 +464,10 @@ assuming the block is clocked.
   enabled.
 - No mainline SC2730 charger/fast-charger driver is present yet; Type-C can
   report cable/PD state but cannot charge.
+- SoC thermal: the fork has `drivers/thermal/sprd_thermal.c`, matching
+  `sprd,ums512-thermal` (the UMS9230 node lists it as a fallback). The fork's
+  `ums9230.dtsi` already has `ap_thm0`/`ap_thm2` and the `thermal-zones`
+  including CPU/GPU/ank trips; the board only needs the driver enabled.
 
 ## Toolchain reality in this workspace
 

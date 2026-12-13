@@ -49,6 +49,14 @@ CONFIG_TYPEC=y
 CONFIG_TYPEC_TCPM=y
 CONFIG_TYPEC_SC27XX_PD=y
 
+# SoC thermal sensors.  The fork's ums9230.dtsi already has the ap_thm0/ap_thm2
+# nodes and thermal zones; the driver matches the ums512 fallback compatible.
+# CPU cooling maps are left to the thermal core; the CPUfreq cooling device
+# is not enabled yet.
+CONFIG_THERMAL=y
+CONFIG_THERMAL_OF=y
+CONFIG_SPRD_THERMAL=y
+
 # Console: UART (if pads are ever found) and the bootloader framebuffer
 CONFIG_SERIAL_SPRD=y
 CONFIG_SERIAL_SPRD_CONSOLE=y
