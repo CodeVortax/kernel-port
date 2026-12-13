@@ -112,8 +112,14 @@
  * charger wiring, which is not ported yet.
  *
  * The stock board wires the PHY to the vddusb33 PMIC LDO, so keep the same
- * supply reference here.  The mainline PHY driver does not consume it yet.
+ * supply reference here.  The mainline PHY driver does not consume it yet,
+ * so keep the rail on rather than letting the regulator core drop an unused
+ * supply after init.
  */
+&vddusb33 {
+	regulator-always-on;
+};
+
 &hsphy {
 	phy-supply = <&vddusb33>;
 	status = "okay";
