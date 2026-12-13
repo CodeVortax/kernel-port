@@ -34,6 +34,10 @@ CONFIG_IIO=y
 CONFIG_SC27XX_ADC=y
 CONFIG_NVMEM=y
 CONFIG_NVMEM_SC27XX_EFUSE=y
+# The PMIC EIC driver selects GPIOLIB_IRQCHIP but does not force GPIOLIB;
+# without the core GPIO library the EIC symbol is dropped and the fuel
+# gauge cannot get its battery-detect GPIO.
+CONFIG_GPIOLIB=y
 CONFIG_GPIO_PMIC_EIC_SPRD=y
 
 # Console: UART (if pads are ever found) and the bootloader framebuffer
