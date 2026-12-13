@@ -468,6 +468,9 @@ assuming the block is clocked.
   `sprd,ums512-thermal` (the UMS9230 node lists it as a fallback). The fork's
   `ums9230.dtsi` already has `ap_thm0`/`ap_thm2` and the `thermal-zones`
   including CPU/GPU/ank trips; the board only needs the driver enabled.
+- Poweroff/restart: `sprd-sc27xx-spi.c` creates a `sc2730-poweroff`
+  platform device in its MFD cell list, so `CONFIG_POWER_RESET_SC27XX` is
+  enough; the mainline driver uses `platform_device_id`, not a DT node.
 
 ## Toolchain reality in this workspace
 

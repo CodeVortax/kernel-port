@@ -57,6 +57,12 @@ CONFIG_THERMAL=y
 CONFIG_THERMAL_OF=y
 CONFIG_SPRD_THERMAL=y
 
+# The SC27xx MFD already creates a "sc2730-poweroff" platform device; the
+# mainline driver registers poweroff/restart sys_off handlers for it.  No
+# extra DT node is needed.
+CONFIG_POWER_RESET=y
+CONFIG_POWER_RESET_SC27XX=y
+
 # Console: UART (if pads are ever found) and the bootloader framebuffer
 CONFIG_SERIAL_SPRD=y
 CONFIG_SERIAL_SPRD_CONSOLE=y
