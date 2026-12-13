@@ -817,6 +817,7 @@ nothing is journalled before a panic, even though the script had truncated and r
 | Q19 | Do `poweroff` and `reboot` reach the SC2730 sys_off handlers? | PMIC-extras run; user test |
 | Q20 | Does the PMIC-extras image boot with all seven feature blocks enabled? | package `e979137e…`; user flash/report |
 | Q21 | Does `sprd-cpufreq-v2` probe and expose sane CPU OPPs/governor? | package `e979137e…`; `/sys/devices/system/cpu/cpufreq/`, user report |
+| Q22 | Which charger path does the C51 actually use? The dumped generic board DT has `pmic_fchg` and `charger-manager` disabled, while the vendor HULK overlay has BQ2560x/BQ2597x but a different battery pack. | need the live `/proc/device-tree` or the real dtbo partition dump before enabling any external charger |
 
 Resolve Q5 (clock rates) and Q8 (reboot cause) with `scripts/collect-device-facts.sh`; Q7
 needs an actual boot of the 7.1 kernel.
