@@ -476,6 +476,11 @@ assuming the block is clocked.
   bins from the eFuse.  The driver reads the OPPs over the SMCCC DVFS calls
   and registers CPU cooling devices, so `CPU_FREQ`, `ARM_SPRD_CPUFREQ_V2` and
   `CPU_THERMAL` make the thermal cooling maps usable.
+- PMIC LEDs: the stock board has `led-controller@180` with red/green LEDs;
+  the fork's `sc2730.dtsi` describes the same `sprd,sc2730-bltc` /
+  `sprd,sc2731-bltc` controller with red/green/blue channels.  The mainline
+  `leds-sc27xx-bltc` driver is enough once `LEDS_CLASS` and
+  `LEDS_SC27XX_BLTC` are enabled; it registers under `/sys/class/leds`.
 
 ## Toolchain reality in this workspace
 
