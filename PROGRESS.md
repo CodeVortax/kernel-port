@@ -823,7 +823,7 @@ nothing is journalled before a panic, even though the script had truncated and r
 | Q17 | Does TCPM register the SC2730 Type-C port, and does anything switch MUSB role? | PMIC-extras run; user report, `/sys/class/typec/` |
 | Q18 | Do the UMS9230 thermal zones register and report plausible temperatures? | PMIC-extras run; user report, `/sys/class/thermal/` |
 | Q19 | Do `poweroff` and `reboot` reach the SC2730 sys_off handlers? | PMIC-extras run; user test |
-| Q20 | Does the PMIC-extras image boot with all eight feature blocks enabled? | package `a0e9269a…`; user flash/report |
+| Q20 | Does the PMIC-extras image boot with all feature blocks enabled? | package `a0e9269a…`; user flash/report |
 | Q21 | Does `sprd-cpufreq-v2` probe and expose sane CPU OPPs/governor? | package `a0e9269a…`; `/sys/devices/system/cpu/cpufreq/`, user report |
 | Q23 | Does `leds-sc27xx-bltc` register the PMIC LED channels? | package `a0e9269a…`; `/sys/class/leds`, user report |
 | Q22 | Which charger path does the C51 actually use? The dumped generic board DT has `pmic_fchg` and `charger-manager` disabled, while the vendor HULK overlay has BQ2560x/BQ2597x but a different battery pack. | need the live `/proc/device-tree` or the real dtbo partition dump before enabling any external charger |
