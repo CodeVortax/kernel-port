@@ -102,7 +102,7 @@ jobs:
                    CONFIG_USB CONFIG_USB_GADGET \
                    CONFIG_USB_MUSB_HDRC CONFIG_USB_MUSB_SPRD \
                    CONFIG_PHY_SPRD_USB2 CONFIG_USB_CONFIGFS \
-                   CONFIG_USB_F_FS \
+                   CONFIG_USB_CONFIGFS_F_FS CONFIG_USB_F_FS \
                    CONFIG_PSTORE_RAM CONFIG_PSTORE_CONSOLE; do
             grep -q "^$s=y" .config || { echo "missing $s"; exit 1; }
           done
