@@ -160,3 +160,73 @@ jobs:
           retention-days: 7
           include-hidden-files: true
           path: kernel/.config
+
+  release:
+    name: Panel preview pre-release
+    needs: build
+    if: github.ref == 'refs/heads/rmx3830/panel-ft8057p'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout overlay repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ums9230-hulk-fork-${{ env.FORK_SHA }}-overlay-${{ github.sha }}
+          path: ci
+
+      - name: Pack and check flashable images
+        run: |
+          set -eux
+          IMAGE=$(find ci -path '*/arch/arm64/boot/Image' -type f | head -1)
+          DTB=$(find ci -path '*/arch/arm64/boot/dts/sprd/ums9230-hulk.dtb' -type f | head -1)
+          test -n "$IMAGE"
+          test -n "$DTB"
+          test -f stock/vendor_boot/vendor_ramdisk00
+          mkdir -p panel-preview
+          scripts/pack-fork-images.sh --kernel "$IMAGE" --dtb "$DTB" --out panel-preview
+          cp release/panel-preview/test.txt panel-preview/test.txt
+          cp release/panel-preview/README.md panel-preview/README.md
+
+          IMAGE_SHA=$(sha256sum "$IMAGE" | cut -d' ' -f1)
+          DTB_SHA=$(sha256sum "$DTB" | cut -d' ' -f1)
+          BOOT_SHA=$(sha256sum panel-preview/boot.img | cut -d' ' -f1)
+          VENDOR_SHA=$(sha256sum panel-preview/vendor_boot.img | cut -d' ' -f1)
+          sed -i \
+            -e "s/__OVERLAY_SHA__/${GITHUB_SHA}/g" \
+            -e "s/__FORK_SHA__/${FORK_SHA}/g" \
+            -e "s/__RUN_ID__/${GITHUB_RUN_ID}/g" \
+            -e "s/__IMAGE_SHA__/${IMAGE_SHA}/g" \
+            -e "s/__DTB_SHA__/${DTB_SHA}/g" \
+            -e "s/__BOOT_SHA__/${BOOT_SHA}/g" \
+            -e "s/__VENDOR_SHA__/${VENDOR_SHA}/g" \
+            panel-preview/README.md
+
+          (
+            cd panel-preview
+            sha256sum boot.img vendor_boot.img > SHA256SUMS.txt
+            zip -9 -j kernel-test-rmx3830-panel-ft8057p.zip \
+              boot.img vendor_boot.img test.txt README.md SHA256SUMS.txt
+            sha256sum kernel-test-rmx3830-panel-ft8057p.zip
+            unzip -t kernel-test-rmx3830-panel-ft8057p.zip
+          )
+
+      - name: Publish public pre-release
+        run: |
+          set -eux
+          TAG="panel-preview-${GITHUB_RUN_ID}"
+          gh release create "$TAG" \
+            panel-preview/kernel-test-rmx3830-panel-ft8057p.zip \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "RMX3830 panel preview (FT8057P-S) - run ${GITHUB_RUN_NUMBER}" \
+            --notes-file panel-preview/README.md \
+            --prerelease

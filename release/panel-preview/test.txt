@@ -1,0 +1,59 @@
+Realme C51 (RMX3830 / UMS9230 HULK) - FT8057P-S panel preview
+================================================================
+
+This is a PRE-RELEASE test package for the panel, DPU and DSI path.
+It is NOT a daily driver and it is NOT AVB-signed.
+
+Package: kernel-test-rmx3830-panel-ft8057p.zip
+Branch:  rmx3830/panel-ft8057p
+
+What this test is for
+---------------------
+The kernel now has a FocalTech FT8057P-S panel driver, and the board DTS
+enables the Unisoc display subsystem (DPU/DSI).  The bootloader framebuffer
+(simpledrm) is disabled so the DRM framebuffer console should appear on the
+phone panel itself.
+
+This package does NOT include:
+  - eMMC / Android storage support
+  - touch
+  - camera, modem, WiFi, GPU
+  - adjustable backlight
+
+The stock Android init may stop or reboot after the kernel log because the
+Android base configs and eMMC are still missing.  That is expected for this
+test.
+
+Flash (unlocked bootloader; you flash, not the agent)
+-----------------------------------------------------
+  fastboot flash boot boot.img
+  fastboot flash vendor_boot vendor_boot.img
+  fastboot reboot
+
+There is no separate DTBO to flash.
+
+What to look for
+----------------
+The kernel log / framebuffer console should be readable on the phone panel.
+
+If the panel stays black, or the image is garbled/rotated/wrong colors,
+report:
+  - whether the phone is still alive (fastboot/ADB, LED, vibration)
+  - exactly when it went black (before/after the kernel log)
+  - a photo or video of the screen
+  - the last visible lines, if any
+  - the exact fastboot error, if flashing failed
+
+If this package is black, the known-good first-boot package is still at:
+  /sdcard/kernel-test-rmx3830.zip
+
+Restore stock
+-------------
+Keep the stock boot.img and vendor_boot.img before flashing.  Restore them
+with fastboot from the stock image directory, then reboot.
+
+Warning
+-------
+These images are unsigned.  Flash only on an unlocked bootloader.  Keep the
+stock images so the phone can be restored.  The agent does not flash or wipe
+anything; the tester performs all device writes.

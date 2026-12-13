@@ -5,8 +5,9 @@
 /fork-base-src/
 
 # Large stock binaries. Keep the small, text-ish artefacts (board.dts, bootconfig).
+# vendor_ramdisk00 is tracked because the panel release workflow packs
+# vendor_boot.img in CI.
 /stock/boot/
-/stock/vendor_boot/vendor_ramdisk00
 /stock/vendor_boot/dtb
 /stock/vendor_boot/dtc.log
 /stock/vendor_boot/vendor-ramdisk-by-name/
