@@ -31,10 +31,10 @@ index 1d86998..6ce25f8 100644
  obj-$(CONFIG_DRM_PANEL_SIMPLE) += panel-simple.o
 diff --git a/drivers/gpu/drm/panel/panel-focaltech-ft8057p-s-720x1600.c b/drivers/gpu/drm/panel/panel-focaltech-ft8057p-s-720x1600.c
 new file mode 100644
-index 0000000..34a8757
+index 0000000..fc5fb6d
 --- /dev/null
 +++ b/drivers/gpu/drm/panel/panel-focaltech-ft8057p-s-720x1600.c
-@@ -0,0 +1,450 @@
+@@ -0,0 +1,448 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * FocalTech FT8057P-S 720x1600 MIPI-DSI panel
@@ -441,9 +441,7 @@ index 0000000..34a8757
 +		       DRM_MODE_CONNECTOR_DSI);
 +	ctx->panel.prepare_prev_first = true;
 +
-+	ret = drm_panel_add(&ctx->panel);
-+	if (ret)
-+		return ret;
++	drm_panel_add(&ctx->panel);
 +
 +	ret = mipi_dsi_attach(dsi);
 +	if (ret) {
