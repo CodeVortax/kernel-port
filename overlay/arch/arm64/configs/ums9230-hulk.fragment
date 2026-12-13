@@ -52,6 +52,8 @@ CONFIG_TYPEC_SC27XX_PD=y
 # SC2730 breathing-light controller: the stock board has the red/green PMIC
 # LEDs; the fork's sc2730.dtsi already describes the controller and its three
 # channels.  This is a simple PMIC regmap test as well as a notification LED.
+# NEW_LEDS gates the whole LED class menu, so it must be explicit.
+CONFIG_NEW_LEDS=y
 CONFIG_LEDS_CLASS=y
 CONFIG_LEDS_SC27XX_BLTC=y
 
