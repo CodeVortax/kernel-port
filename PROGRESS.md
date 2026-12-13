@@ -5,7 +5,7 @@ see `AGENTS.md` for the rules.
 
 Status legend: `DONE` · `WIP` · `BLOCKED` · `TODO`
 
-Current date (UTC): **2026-12-11**
+Current date (UTC): **2026-12-13**
 
 ---
 
@@ -24,16 +24,20 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | M2b | Clock driver `ums9230-clk.c` → 7.1 | **WIP** | `2decf47f` driver compiles clean in CI; DTS nodes in place; probe untested on hardware |
 | M2c | Pinctrl `qogirl6` → 7.1 | **DONE** | `67c8e67b`: 436-pin driver + core offsets + binding + DTS node; CI green, `pinctrl-sprd-qogirl6.o` compiled, zero warnings; pin groups deferred |
 | M3 | First hardware boot (blind) | **WIP** | superseded by the fork line; PMIC/regulator compile evidence kept above |
-| M4 | Peripherals (pmic→reg→sdhci→usb→display→touch) | **TODO** | now mostly a board-DTS task on the fork |
+| M4 | Peripherals (pmic→reg→sdhci→usb→display→touch) | **WIP** | eMMC, USB peripheral, FT8057P-S panel and FGU have build/test packages; touch and charger remain |
 | M5 | Vendor blobs (camera/modem/WCN/GPU) | **BLOCKED** | 5.15 GKI ABI, out of scope |
 | F0 | Fork base pinned + overlay branch | **DONE** | `ums9230-mainline/linux` @ `4a5b97b8`; `overlay/` + pinned CI; branch `rmx3830/overlay` |
 | F1 | Overlay repo online + first CI run | **DONE** | `CodeVortax/kernel-port` public; runs `48875587768`, `48877410113` and `48881680613` (6m38s) green; final artifacts: `Image` 7,922,176 B, DTB 42,648 B, `.config` 17,827 B |
 | F2 | Image packing (boot/vendor_boot) | **DONE** | packed from run `48881680613` / commit `fb065d7`: `boot.img` 64 MiB (`d06e1d02…`), `vendor_boot.img` 100 MiB (`32cc739f…`); kernel + DTBO payloads hash-match; stock `init=/init` cmdline; unsigned |
-| F3 | First hardware boot (framebuffer) | **TODO** | needs the F2 images + user flash; garbled-picture fallback `a8r8g8b8`/2880 |
+| F3 | First hardware boot (framebuffer) | **TODO** | first-boot and fallback packages exist; panel preview published; **no hardware report yet** |
+| F4 | Panel test preview (FT8057P-S) | **WIP** | branch `rmx3830/panel-ft8057p` @ `a960623`; CI `49107203449` green; public pre-release `panel-preview-49107203449`; unsigned, untested |
+| F5 | eMMC + USB + FGU integration | **WIP** | branch `rmx3830/integration` @ `8217fa7`; CI `49149392205` running; combines `emmc-wip`, `usb-wip`, `fgu-wip` |
+
+---
 
 ## Port progress by area
 
-**First-boot readiness ~85% · daily driver ~20% · vendor blobs 0% (blocked)**
+**First-boot readiness ~90% · daily driver ~25% · vendor blobs 0% (blocked)**
 
 Rough estimates for the C51 scope, not a promise: `100%` means **built and
 verified on this phone**. A green CI build counts as partial for hardware
@@ -44,21 +48,108 @@ evidence changes.
 |---|---:|---|---|
 | Overlay repo, CI, docs | 100 | **DONE** | public `CodeVortax/kernel-port`; run `48881680613` green; final `Image` + DTB + `.config` artifacts |
 | Pinned fork base | 100 | **DONE** | `ums9230-mainline/linux` @ `4a5b97b8` (Linux 7.1.0-rc1), imported only |
-| Board DTS (first-boot subset) | 85 | **WIP** | memory, UART1, `/chosen` framebuffer, ramoops, display disabled; stock `init=/init`/`root=/dev/ram0` cmdline restored; T612 OPPs/rails/efuse, eMMC, USB and PMIC board wiring missing |
-| Kernel config fragment | 95 | **WIP** | CI gate green: SPI/ADI/MFD/regulator/simpledrm/fbcon/pstore + initramfs/LZ4/bootconfig/tmpfs/devtmpfs/NET/binder; runtime probe untested |
+| Board DTS (first-boot subset) | 95 | **WIP** | memory, UART1, `/chosen` framebuffer, ramoops, eMMC, USB peripheral, FGU battery table and display-disabled subtree; touch, charger/Type-C and full rail/OPP data remain |
+| Kernel config fragment | 98 | **WIP** | gates cover SPI/ADI/MFD/regulator/simpledrm/fbcon/pstore, initramfs/LZ4/bootconfig/tmpfs/devtmpfs/NET/binder, eMMC/filesystems, USB gadget and FGU ADC/eFuse/EIC; probes untested |
 | Framebuffer console | 65 | **WIP** | simpledrm + `memory-region` path verified in source; 720x1600/stride/format is a guess; not seen on hardware |
 | `boot.img` / `vendor_boot.img` packing | 95 | **WIP** | packed from run `48881680613` and payload-hash-verified (kernel + DTBO); v4 addresses, 36 MB vendor ramdisk, 57 B bootconfig; unsigned and not flashed |
 | First hardware boot | 0 | **TODO** | not attempted; needs the packed images and a user flash |
 | PMIC / regulators (SC2730) | 60 | **WIP** | MFD + regulator + ADI build; T612 rail values and probe untested |
-| Storage (eMMC) | 30 | **TODO** | fork has `sdio0/1/3` `sdhci-r11` nodes disabled; board enable, rails and pinctrl for eMMC missing |
-| USB | 20 | **TODO** | SoC USB node exists in the fork; board role, phy and vbus untested |
-| Display (DPU/DSI) | 25 | **TODO** | fork DRM/DPU/DSI series builds; stack disabled for the first boot; no FT8057P-S panel driver |
+| Storage (eMMC) | 60 | **WIP** | `sdio3` enable + 8-bit/3.0 V/HS config and filesystem/SELinux/cgroup config in `rmx3830/emmc-wip`; CI `48932862567` green; package staged; not probed on hardware |
+| USB | 45 | **WIP** | MUSB + UMS9230 HS PHY enabled, `vddusb33` always-on, peripheral-only; CI `49124075652` green; package staged; enumeration untested |
+| Display (DPU/DSI) | 55 | **WIP** | FT8057P-S panel driver patch, DSI/DPU board wiring and simpledrm-off console in `rmx3830/panel-ft8057p`; CI `49107203449` green; public preview published; panel untested |
 | Touch | 5 | **TODO** | no mainline driver; vendor wiring (SPI3, GPIO144/145) known |
-| Charger / battery / fuel gauge | 10 | **TODO** | upstream drivers are SC2731-only; SC2730 port needed |
+| Charger / battery / fuel gauge | 45 | **WIP** | SC2730 FGU enabled with C51 ATL OCV table, PMIC ADC/eFuse/EIC dependencies; CI `49147908429` green; package staged; charger/Type-C still not ported |
 | Thermal | 30 | **TODO** | SoC thermal zones exist; C51 calibration/trip points unverified |
 | Audio | 10 | **TODO** | codec/DMA nodes in the fork; board wiring unverified |
 | Modem / camera / WiFi / GPU | 0 | **BLOCKED** | 5.15 vendor blobs; out of scope for 7.1 |
-| Userspace (postmarketOS) | 10 | **TODO** | stock vendor ramdisk can now be unpacked and run; no eMMC or Android base configs (cgroups/SELinux/ext4/loop) yet |
+| Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
+
+---
+
+## 2026-12-13 — session 12: panel preview, eMMC, USB, fuel gauge and integration
+
+**State:** five build/test lines are staged; **no new hardware report yet**. Every
+image is unsigned and unflashed. The panel preview is public; the eMMC, USB, FGU
+and integration packages are local until the user asks to publish them.
+
+### Done
+
+- **Panel / FT8057P-S.** `rmx3830/panel-ft8057p` (`a960623`) carries the
+  FT8057P-S panel driver as `overlay/patches/0001-drm-panel-add-ft8057p-s.patch`,
+  DSI/DPU board wiring, the panel config fragment and the CI patch step. CI
+  `49107203449` is green (build 9m36s, pack/publish 21s). Public pre-release
+  `panel-preview-49107203449` has the CI-built
+  `kernel-test-rmx3830-panel-ft8057p.zip` (sha256 `3603690a…`, 35,513,756 B)
+  and the known-good first-boot fallback `kernel-test-rmx3830.zip`
+  (sha256 `73c4a84b…`, 35,464,222 B). The panel image disables simpledrm so the
+  DRM fbdev console should use the panel; the stock Android vendor ramdisk is
+  used, so init may still stop after the log (no eMMC driver in that image).
+- **eMMC.** `rmx3830/emmc-wip` (`783d4c2`) enables `sdio3` (8-bit, 3.0 V VCC,
+  high-speed only, HS200/HS400 deferred), adds the 48 MiB CMA pool, and enables
+  MMC, ext4/f2fs/erofs, loop/dm, SELinux and cgroups for the stock Android
+  ramdisk. CI `48932862567` is green. Local package
+  `out/kernel-test-emmc-rmx3830.zip` (sha256 `6d05540e…`).
+- **USB.** `rmx3830/usb-wip` (`2886ff6`) enables the MUSB controller and UMS9230
+  HS PHY, keeps `vddusb33` always-on because the mainline PHY does not consume
+  `phy-supply`, and selects `CONFIG_USB_CONFIGFS_F_FS` (the hidden
+  `CONFIG_USB_F_FS` is selected indirectly). CI `49124075652` is green; the DTB
+  has `usb@64900000` and the HS PHY `okay`. Peripheral-only; OTG/Type-C role
+  switching is not wired. Local package `out/kernel-test-usb-rmx3830.zip`
+  (sha256 `90b3af2c…`).
+- **Fuel gauge / battery.** `rmx3830/fgu-wip` (`7364ffa`) enables the SC2730
+  FGU with the C51 ATL 4.45 V / 5000 mAh OCV and resistance tables, PMIC ADC,
+  eFuse calibration and PMIC EIC battery-detect GPIO. The first CI run
+  `49147637686` failed the config gate because `GPIOLIB` was unset and the EIC
+  symbol was dropped; `CONFIG_GPIOLIB=y` fixed it. CI `49147908429` is green.
+  Local package `out/kernel-test-fgu-rmx3830.zip` (sha256 `df403ab4…`).
+- **Integration.** `rmx3830/integration` (`8217fa7`) starts from
+  `rmx3830/emmc-wip` and cherry-picks the USB and FGU work, so one image has
+  eMMC + USB peripheral + fuel gauge. CI `49149392205` was still running when
+  this entry was written; no integration package is claimed until it is green.
+- **Docs.** `docs/DEVICE-FACTS.md` now records the eMMC, USB and FGU facts
+  (stock nodes, fork drivers and remaining gaps). This PROGRESS entry is the
+  first one to list the panel, USB and FGU work together.
+
+### Packages staged
+
+| Test | Branch / CI | Package sha256 | Notes |
+|---|---|---|---|
+| Panel preview | `rmx3830/panel-ft8057p` / `49107203449` | `3603690a…` (public) | FT8057P-S, simpledrm off; stock vendor ramdisk; no eMMC |
+| First-boot fallback | same release | `73c4a84b…` (public) | known-good framebuffer image |
+| eMMC | `rmx3830/emmc-wip` / `48932862567` | `6d05540e…` | 8-bit HS eMMC + Android filesystem/SELinux config |
+| USB | `rmx3830/usb-wip` / `49124075652` | `90b3af2c…` | peripheral-only MUSB + HS PHY |
+| Fuel gauge | `rmx3830/fgu-wip` / `49147908429` | `df403ab4…` | FGU + C51 battery table |
+| Integration | `rmx3830/integration` / `49149392205` | pending | eMMC + USB + FGU; CI still running |
+
+### WIP / blocked
+
+- **All hardware verification is pending.** No panel, eMMC, USB or FGU probe
+  report yet; the 36 MB stock ramdisk is Android, so later images may stop or
+  reboot after the kernel log.
+- Unsigned-image acceptance by the bootloader is still unverified; the device is
+  unlocked (`verifiedbootstate=orange`), but no 7.1 image has been flashed.
+- USB is peripheral-only. Type-C/OTG role switching and the SC2730 charger are
+  not ported; FGU can report battery data but cannot charge.
+- Camera/WiFi/modem/GPU stay blocked on 5.15 vendor blobs.
+
+### Next actions
+
+1. User flashes the panel preview (`boot.img` + `vendor_boot.img`) and reports
+   the last visible lines / a photo and whether the phone stays alive.
+2. If the panel works, test the eMMC package or the integration package next;
+   keep the first-boot fallback handy.
+3. If integration CI fails, fix the merge/config gate before publishing it.
+4. After eMMC, decide on the USB/FGU packages and whether to publish any of the
+   local builds. Do not publish without an explicit request.
+5. Charger/Type-C is the next missing power feature; touch is still unported.
+
+### Decisions
+
+- Keep panel, eMMC, USB and FGU on separate branches; `rmx3830/integration` is
+  the combined test line and does not change the existing packages.
+- The panel release remains the only public pre-release; local packages are
+  test artefacts, not releases.
+- No device writes or flashing were performed in this session.
 
 ---
 
@@ -643,6 +734,12 @@ nothing is journalled before a panic, even though the script had truncated and r
 | Q7 | Does the bootloader patch our 7.1 DTS `/memory` node, or only the stock one? (Determines whether the DTS value matters at all on real hardware.) | M3 — only answerable by booting |
 | ~~Q8~~ | ~~Why did the phone reboot?~~ **ANSWERED: it was the collector script.** `/sys/kernel/debug/clk/clk_summary` → `_regmap_bus_reg_read` → **Asynchronous SError panic** on a powered-off clock block. `regulator_summary` is the same hazard. Both are now opt-in (`--dump-clocks`), and the default run is panic-free (verified). | — |
 | Q9 | Which clock block is powered off and aborts on read? (The panic gives `pc`/`lr` but not the clock name.) Determines which blocks our 7.1 clock driver must gate. | M2b/M3 — needs a bisected `clk_summary` per subtree, best done in a scratch boot, not on the daily phone |
+| Q10 | Does the FT8057P-S panel driver bring up the panel and show the DRM fbdev console? | Panel preview `49107203449`; user flash/report |
+| Q11 | Does `sdio3` probe the eMMC and expose `mmcblk0` / partitions? | eMMC package `48932862567`; user flash/report |
+| Q12 | Does the MUSB/HS-PHY peripheral enumerate on a host (and with which gadget)? | USB package `49124075652`; user report, `lsusb` |
+| Q13 | Does the SC2730 FGU probe and report plausible voltage/capacity without a charger driver? | FGU package `49147908429`; user report, `/sys/class/power_supply` |
+| Q14 | Does the bootloader accept the unsigned 7.1 `boot.img` / `vendor_boot.img`? | first flash — no 7.1 image has been booted yet |
+| Q15 | Does the combined eMMC + USB + FGU image boot and keep all three probes? | integration run `49149392205`; user flash/report |
 
 Resolve Q5 (clock rates) and Q8 (reboot cause) with `scripts/collect-device-facts.sh`; Q7
 needs an actual boot of the 7.1 kernel.
