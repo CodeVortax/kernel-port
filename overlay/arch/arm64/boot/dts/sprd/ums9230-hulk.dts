@@ -95,6 +95,39 @@
 			pmsg-size = <0x8000>;
 		};
 	};
+
+	/*
+	 * C51 battery: ATL 4.45 V, 5000 mAh pack.  These are the standard
+	 * simple-battery values from the stock
+	 * battery/HULK_REALME_ATL_4V45_5000mah.dtsi; the vendor-only charge
+	 * and JEITA properties are deliberately left out until a charger
+	 * driver is ported.
+	 */
+	bat: battery {
+		compatible = "simple-battery";
+		charge-full-design-microamp-hours = <4570000>;
+		charge-term-current-microamp = <120000>;
+		constant-charge-current-max-microamp = <2000000>;
+		constant-charge-voltage-max-microvolt = <4435000>;
+		voltage-min-design-microvolt = <3455000>;
+		voltage-max-design-microvolt = <4435000>;
+		factory-internal-resistance-micro-ohms = <75000>;
+		ocv-capacity-celsius = <20>;
+		ocv-capacity-table-0 = <4373000 100>, <4320000 95>,
+					<4264000 90>, <4206000 85>,
+					<4151000 80>, <4098000 75>,
+					<4049000 70>, <4003000 65>,
+					<3958000 60>, <3900000 55>,
+					<3867000 50>, <3842000 45>,
+					<3822000 40>, <3805000 35>,
+					<3789000 30>, <3767000 25>,
+					<3747000 20>, <3721000 15>,
+					<3695000 10>, <3679000 5>,
+					<3400000 0>;
+		resistance-temp-table = <55 80>, <45 81>, <25 100>,
+					 <10 153>, <0 1118>, <(-10) 1531>,
+					 <(-20) 1712>;
+	};
 };
 
 /*
@@ -102,6 +135,16 @@
  * ("enable", "uart", "source"); only the status needs flipping.
  */
 &uart1 {
+	status = "okay";
+};
+
+/*
+ * SC2730 fuel gauge.  The stock battery node above supplies the OCV table;
+ * the FGU also needs the PMIC ADC, eFuse calibration and EIC battery-detect
+ * GPIO, all enabled in the config fragment.
+ */
+&sc2730_fgu {
+	monitored-battery = <&bat>;
 	status = "okay";
 };
 
