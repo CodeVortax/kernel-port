@@ -104,6 +104,10 @@ jobs:
                    CONFIG_SECURITY_SELINUX CONFIG_DM_CRYPT CONFIG_DM_VERITY \
                    CONFIG_BLK_DEV_LOOP \
                    CONFIG_CGROUPS CONFIG_BLK_DEV_DM \
+                   CONFIG_USB CONFIG_USB_GADGET \
+                   CONFIG_USB_MUSB_HDRC CONFIG_USB_MUSB_SPRD \
+                   CONFIG_PHY_SPRD_USB2 CONFIG_USB_CONFIGFS \
+                   CONFIG_USB_F_FS \
                    CONFIG_PSTORE_RAM CONFIG_PSTORE_CONSOLE; do
             grep -q "^$s=y" .config || { echo "missing $s"; exit 1; }
           done

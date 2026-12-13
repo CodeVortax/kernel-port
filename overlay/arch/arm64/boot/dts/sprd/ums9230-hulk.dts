@@ -118,6 +118,7 @@
 };
 
 /*
+/*
  * eMMC. The stock board uses the SDHCI R11 controller at 0x201d0000 with an
  * 8-bit bus, a 3.0 V VCC rail (vddemmccore) and no card-detect.  Keep the
  * first bring-up at high-speed only: HS200/HS400 need the 1.8 V I/O rail and
@@ -133,6 +134,25 @@
 	no-sdio;
 	no-sd;
 	sprd,phy-delay-mmc-highspeed = <0x60 0x2e 0x2c 0x2c>;
+};
+
+/*
+ * USB 2.0.  The fork already carries the UMS9230 MUSB glue and HS PHY
+ * drivers, but both nodes are disabled in the SoC dtsi.  The C51 port is
+ * peripheral-only for now; OTG role switching needs the board's Type-C and
+ * charger wiring, which is not ported yet.
+ *
+ * The stock board wires the PHY to the vddusb33 PMIC LDO, so keep the same
+ * supply reference here.  The mainline PHY driver does not consume it yet.
+ */
+&hsphy {
+	phy-supply = <&vddusb33>;
+	status = "okay";
+};
+
+&usb {
+	dr_mode = "peripheral";
+	status = "okay";
 };
 
 /*
