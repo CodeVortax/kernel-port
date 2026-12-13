@@ -31,7 +31,7 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F2 | Image packing (boot/vendor_boot) | **DONE** | packed from run `48881680613` / commit `fb065d7`: `boot.img` 64 MiB (`d06e1d02…`), `vendor_boot.img` 100 MiB (`32cc739f…`); kernel + DTBO payloads hash-match; stock `init=/init` cmdline; unsigned |
 | F3 | First hardware boot (framebuffer) | **TODO** | first-boot and fallback packages exist; panel preview published; **no hardware report yet** |
 | F4 | Panel test preview (FT8057P-S) | **WIP** | branch `rmx3830/panel-ft8057p` @ `a960623`; CI `49107203449` green; public pre-release `panel-preview-49107203449`; unsigned, untested |
-| F5 | eMMC + USB + FGU integration | **WIP** | branch `rmx3830/integration` @ `8217fa7`; CI `49149392205` running; combines `emmc-wip`, `usb-wip`, `fgu-wip` |
+| F5 | eMMC + USB + FGU integration | **WIP** | branch `rmx3830/integration` @ `8217fa7`; CI `49149392205` green (12m30s); package 37,511,426 B, sha256 `a164df3b…`; untested |
 
 ---
 
@@ -68,9 +68,10 @@ evidence changes.
 
 ## 2026-12-13 — session 12: panel preview, eMMC, USB, fuel gauge and integration
 
-**State:** five build/test lines are staged; **no new hardware report yet**. Every
-image is unsigned and unflashed. The panel preview is public; the eMMC, USB, FGU
-and integration packages are local until the user asks to publish them.
+**State:** five build/test lines are staged and build-green; **no new hardware
+report yet**. Every image is unsigned and unflashed. The panel preview is public;
+the eMMC, USB, FGU and integration packages are local until the user asks to
+publish them.
 
 ### Done
 
@@ -104,8 +105,10 @@ and integration packages are local until the user asks to publish them.
   Local package `out/kernel-test-fgu-rmx3830.zip` (sha256 `df403ab4…`).
 - **Integration.** `rmx3830/integration` (`8217fa7`) starts from
   `rmx3830/emmc-wip` and cherry-picks the USB and FGU work, so one image has
-  eMMC + USB peripheral + fuel gauge. CI `49149392205` was still running when
-  this entry was written; no integration package is claimed until it is green.
+  eMMC + USB peripheral + fuel gauge. CI `49149392205` is green (12m30s); the
+  merged DTB has `mmc@201d0000`, `usb@64900000` with `dr_mode = "peripheral"`,
+  and `fuel-gauge@c00` all `okay`; the config gate passed. Local package
+  `out/kernel-test-integration-rmx3830.zip` (sha256 `a164df3b…`, 37,511,426 B).
 - **Docs.** `docs/DEVICE-FACTS.md` now records the eMMC, USB and FGU facts
   (stock nodes, fork drivers and remaining gaps). This PROGRESS entry is the
   first one to list the panel, USB and FGU work together.
@@ -119,7 +122,7 @@ and integration packages are local until the user asks to publish them.
 | eMMC | `rmx3830/emmc-wip` / `48932862567` | `6d05540e…` | 8-bit HS eMMC + Android filesystem/SELinux config |
 | USB | `rmx3830/usb-wip` / `49124075652` | `90b3af2c…` | peripheral-only MUSB + HS PHY |
 | Fuel gauge | `rmx3830/fgu-wip` / `49147908429` | `df403ab4…` | FGU + C51 battery table |
-| Integration | `rmx3830/integration` / `49149392205` | pending | eMMC + USB + FGU; CI still running |
+| Integration | `rmx3830/integration` / `49149392205` | `a164df3b…` | eMMC + USB + FGU; CI green; untested |
 
 ### WIP / blocked
 
@@ -138,7 +141,8 @@ and integration packages are local until the user asks to publish them.
    the last visible lines / a photo and whether the phone stays alive.
 2. If the panel works, test the eMMC package or the integration package next;
    keep the first-boot fallback handy.
-3. If integration CI fails, fix the merge/config gate before publishing it.
+3. Integration is build-green; use it for the combined eMMC + USB + FGU test
+   instead of flashing three separate images.
 4. After eMMC, decide on the USB/FGU packages and whether to publish any of the
    local builds. Do not publish without an explicit request.
 5. Charger/Type-C is the next missing power feature; touch is still unported.
