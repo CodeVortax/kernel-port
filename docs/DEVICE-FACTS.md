@@ -451,6 +451,20 @@ assuming the block is clocked.
   the standard OCV/resistance properties; vendor charge/JEITA properties
   wait for a charger driver.
 
+### PMIC RTC and Type-C/PD (verified 2026-12-13)
+
+- Stock DT has `rtc@200`, compatible `sprd,sc2730-rtc`, `sprd,sc2731-rtc`,
+  IRQ 1 on the SC2730 MFD; the fork has `CONFIG_RTC_DRV_SC27XX`.
+- Stock DT splits the Type-C block into `typec@380` (`sprd,sc2730-typec`)
+  and `pd@e00` (`sprd,sc2730-pd`); the fork's `sc2730.dtsi` combines them as
+  `pmic_typec_pd: pd@e00` with regs `<0xe00>, <0x380>`.
+- The fork has `CONFIG_TYPEC_SC27XX_PD` / `drivers/usb/typec/tcpm/sc27xx_pd.c`;
+  TCPM gets a USB role switch only from the tcpc fwnode, and the C51 board DT
+  does not provide one, so MUSB stays peripheral-only even with Type-C/PD
+  enabled.
+- No mainline SC2730 charger/fast-charger driver is present yet; Type-C can
+  report cable/PD state but cannot charge.
+
 ## Toolchain reality in this workspace
 
 `git`, `clang`, `make`, `gcc`, `dtc`, `fdtoverlay`, `unpack_bootimg`, `magiskboot`, `avbtool`

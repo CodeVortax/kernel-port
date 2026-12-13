@@ -40,6 +40,15 @@ CONFIG_NVMEM_SC27XX_EFUSE=y
 CONFIG_GPIOLIB=y
 CONFIG_GPIO_PMIC_EIC_SPRD=y
 
+# SC2730 RTC and Type-C/PD.  The RTC is a small always-on block; the Type-C
+# TCPM driver registers the PMIC port but no USB role switch is connected to
+# MUSB yet, so USB stays peripheral-only.
+CONFIG_RTC_CLASS=y
+CONFIG_RTC_DRV_SC27XX=y
+CONFIG_TYPEC=y
+CONFIG_TYPEC_TCPM=y
+CONFIG_TYPEC_SC27XX_PD=y
+
 # Console: UART (if pads are ever found) and the bootloader framebuffer
 CONFIG_SERIAL_SPRD=y
 CONFIG_SERIAL_SPRD_CONSOLE=y

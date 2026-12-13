@@ -204,6 +204,16 @@
 };
 
 /*
+ * SC2730 Type-C/PD.  TCPM registers the Type-C port and PD PHY; the USB
+ * controller remains peripheral-only because no role switch is wired from
+ * the PMIC to MUSB yet.  The RTC needs no board override; it is enabled by
+ * config and probes from the SC2730 MFD.
+ */
+&pmic_typec_pd {
+	status = "okay";
+};
+
+/*
  * No panel driver exists for this phone's FT8057P-S panel, and patch 13 of
  * the fork's DRM series reinitializes the DPU, which could blank the
  * bootloader framebuffer. Keep the whole display stack off for the first boot.
