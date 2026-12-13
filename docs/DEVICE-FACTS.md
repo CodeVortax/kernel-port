@@ -397,6 +397,20 @@ Consequence for the port: any 7.1 clock/regulator code that reads a register in 
 powered-down block will abort the same way. Gate reads on power-domain state rather than
 assuming the block is clocked.
 
+### USB (verified 2026-12-13)
+
+- Stock DT has a MUSB controller at `usb@64900000`, compatible
+  `sprd,qogirl6-musb`, IRQ 69, `dr-mode = "otg"`, and HS PHY
+  `hsphy@64570000`, compatible `sprd,qogirl6-phy`; the PHY rail is
+  `vddusb33`.
+- The fork already carries the drivers: `drivers/usb/musb/sprd.c` +
+  `sprd_dma.c` for `sprd,musb`, and `drivers/phy/phy-sprd-usb2.c` for
+  `sprd,ums9230-hsphy`. `ums9230.dtsi` has both `hsphy` and `usb` nodes
+  disabled, so the board enable is DTS plus `USB_MUSB_SPRD` /
+  `PHY_SPRD_USB2` config, not a driver port.
+- The C51's Type-C/charger role-switch wiring is not represented; the
+  USB test node is peripheral-only (`dr_mode = "peripheral"`).
+
 ## Toolchain reality in this workspace
 
 `git`, `clang`, `make`, `gcc`, `dtc`, `fdtoverlay`, `unpack_bootimg`, `magiskboot`, `avbtool`

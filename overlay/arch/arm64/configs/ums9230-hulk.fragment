@@ -33,6 +33,18 @@ CONFIG_DRM_FBDEV_EMULATION=y
 CONFIG_FB=y
 CONFIG_FRAMEBUFFER_CONSOLE=y
 
+# USB 2.0: MUSB controller + UMS9230 HS PHY.  Peripheral-only first; the
+# USB_MUSB_SPRD glue selects the dual-role MUSB mode, so USB_GADGET has to
+# be enabled as well.  configfs/FunctionFS let userspace enumerate a gadget
+# without the vendor Android USB stack.
+CONFIG_USB=y
+CONFIG_USB_GADGET=y
+CONFIG_USB_MUSB_HDRC=y
+CONFIG_USB_MUSB_SPRD=y
+CONFIG_PHY_SPRD_USB2=y
+CONFIG_USB_CONFIGFS=y
+CONFIG_USB_F_FS=y
+
 # Userspace: the stock vendor_boot ramdisk is LZ4-compressed and has to be
 # unpacked as an initramfs.  Without BLK_DEV_INITRD/RD_LZ4 the kernel ignores
 # the ramdisk and panics after the console log; TMPFS/DEVTMPFS are required by
