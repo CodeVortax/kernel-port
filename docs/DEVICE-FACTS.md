@@ -435,6 +435,22 @@ assuming the block is clocked.
 - The C51's Type-C/charger role-switch wiring is not represented; the
   USB test node is peripheral-only (`dr_mode = "peripheral"`).
 
+### Fuel gauge and battery (verified 2026-12-13)
+
+- Stock DT has `pmic_fgu: fgu@c00`, compatible
+  `sprd,sc27xx-fgu`, `sprd,sc2730-fgu`; battery-detect is PMIC EIC GPIO 3,
+  the ADC channels are `bat-temp` and `charge-vol`, and the calibration
+  cell is `fgu_calib`.
+- The fork already has the SC2730 fuel-gauge support in
+  `drivers/power/supply/sc27xx_fuel_gauge.c` (`sprd,sc2730-fgu`). It also
+  has the required PMIC ADC (`SC27XX_ADC`), eFuse (`NVMEM_SC27XX_EFUSE`)
+  and PMIC EIC GPIO (`GPIO_PMIC_EIC_SPRD`) drivers.
+- The C51 pack is ATL 4.45 V / 5000 mAh; the standard simple-battery
+  values are in the stock
+  `battery/HULK_REALME_ATL_4V45_5000mah.dtsi`.  The board DT keeps only
+  the standard OCV/resistance properties; vendor charge/JEITA properties
+  wait for a charger driver.
+
 ## Toolchain reality in this workspace
 
 `git`, `clang`, `make`, `gcc`, `dtc`, `fdtoverlay`, `unpack_bootimg`, `magiskboot`, `avbtool`
