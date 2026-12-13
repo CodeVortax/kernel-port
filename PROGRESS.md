@@ -24,7 +24,7 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | M2b | Clock driver `ums9230-clk.c` → 7.1 | **WIP** | `2decf47f` driver compiles clean in CI; DTS nodes in place; probe untested on hardware |
 | M2c | Pinctrl `qogirl6` → 7.1 | **DONE** | `67c8e67b`: 436-pin driver + core offsets + binding + DTS node; CI green, `pinctrl-sprd-qogirl6.o` compiled, zero warnings; pin groups deferred |
 | M3 | First hardware boot (blind) | **WIP** | superseded by the fork line; PMIC/regulator compile evidence kept above |
-| M4 | Peripherals (pmic→reg→sdhci→usb→display→touch) | **WIP** | eMMC, USB peripheral, FT8057P-S panel, FGU, RTC/Type-C/thermal and PMIC poweroff have build/test packages; touch and charger remain |
+| M4 | Peripherals (pmic→reg→sdhci→usb→display→touch) | **WIP** | eMMC, USB peripheral, FT8057P-S panel, FGU, RTC/Type-C/thermal, PMIC poweroff and LEDs have build/test packages; touch and charger remain |
 | M5 | Vendor blobs (camera/modem/WCN/GPU) | **BLOCKED** | 5.15 GKI ABI, out of scope |
 | F0 | Fork base pinned + overlay branch | **DONE** | `ums9230-mainline/linux` @ `4a5b97b8`; `overlay/` + pinned CI; branch `rmx3830/overlay` |
 | F1 | Overlay repo online + first CI run | **DONE** | `CodeVortax/kernel-port` public; runs `48875587768`, `48877410113` and `48881680613` (6m38s) green; final artifacts: `Image` 7,922,176 B, DTB 42,648 B, `.config` 17,827 B |
@@ -32,7 +32,7 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F3 | First hardware boot (framebuffer) | **TODO** | first-boot and fallback packages exist; panel preview published; **no hardware report yet** |
 | F4 | Panel test preview (FT8057P-S) | **WIP** | branch `rmx3830/panel-ft8057p` @ `a960623`; CI `49107203449` green; public pre-release `panel-preview-49107203449`; unsigned, untested |
 | F5 | eMMC + USB + FGU integration | **WIP** | branch `rmx3830/integration` @ `8217fa7`; CI `49149392205` green (12m30s); package 37,511,426 B, sha256 `a164df3b…`; untested |
-| F6 | PMIC extras + CPU DVFS | **WIP** | branch `rmx3830/pmic-extras` @ `7359223`; CI `49177710048` green (7m30s); package 37,613,566 B, sha256 `e979137e…`; untested |
+| F6 | PMIC extras + CPU DVFS/LEDs | **WIP** | branch `rmx3830/pmic-extras` @ `1ae5810`; CI `49179821573` green (7m25s); package 37,621,695 B, sha256 `a0e9269a…`; untested |
 
 ---
 
@@ -50,12 +50,12 @@ evidence changes.
 | Overlay repo, CI, docs | 100 | **DONE** | public `CodeVortax/kernel-port`; run `48881680613` green; final `Image` + DTB + `.config` artifacts |
 | Pinned fork base | 100 | **DONE** | `ums9230-mainline/linux` @ `4a5b97b8` (Linux 7.1.0-rc1), imported only |
 | Board DTS (first-boot subset) | 96 | **WIP** | memory, UART1, `/chosen` framebuffer, ramoops, eMMC, USB peripheral, FGU battery table, Type-C/PD and display-disabled subtree; touch, charger and full rail/OPP data remain |
-| Kernel config fragment | 99 | **WIP** | gates cover SPI/ADI/MFD/regulator/simpledrm/fbcon/pstore, initramfs/LZ4/bootconfig/tmpfs/devtmpfs/NET/binder, eMMC/filesystems, USB gadget, FGU ADC/eFuse/EIC, RTC, Type-C TCPM, thermal, CPU DVFS and PMIC poweroff; probes untested |
+| Kernel config fragment | 99 | **WIP** | gates cover SPI/ADI/MFD/regulator/simpledrm/fbcon/pstore, initramfs/LZ4/bootconfig/tmpfs/devtmpfs/NET/binder, eMMC/filesystems, USB gadget, FGU ADC/eFuse/EIC, RTC, Type-C TCPM, thermal, CPU DVFS, PMIC LEDs and poweroff; probes untested |
 | Framebuffer console | 65 | **WIP** | simpledrm + `memory-region` path verified in source; 720x1600/stride/format is a guess; not seen on hardware |
 | `boot.img` / `vendor_boot.img` packing | 95 | **WIP** | packed from run `48881680613` and payload-hash-verified (kernel + DTBO); v4 addresses, 36 MB vendor ramdisk, 57 B bootconfig; unsigned and not flashed |
 | First hardware boot | 0 | **TODO** | not attempted; needs the packed images and a user flash |
 | PMIC / regulators (SC2730) | 70 | **WIP** | MFD + regulator + ADI build; RTC, Type-C TCPM, thermal and poweroff configs build; T612 rail values and probes untested |
-| RTC / Type-C / thermal / poweroff | 65 | **WIP** | RTC and poweroff are config-only; Type-C enabled via `pmic_typec_pd`; SoC thermal + CPU cooling enabled; package CI `49177710048` green; no hardware probe |
+| RTC / Type-C / thermal / poweroff / LEDs | 65 | **WIP** | RTC, LEDs and poweroff are config-only; Type-C enabled via `pmic_typec_pd`; SoC thermal + CPU cooling enabled; package CI `49179821573` green; no hardware probe |
 | Charger / battery / fuel gauge | 55 | **WIP** | SC2730 FGU with C51 ATL OCV table; Type-C/PD TCPM enabled but no SC2730 charger/fast-charger driver, so charging is not supported yet |
 | Thermal / CPU DVFS | 55 | **WIP** | `sprd_thermal` + `sprd-cpufreq-v2` + `CPU_THERMAL` enabled; CPU cooling maps now have devices; trip points/calibration untested |
 | Storage (eMMC) | 60 | **WIP** | `sdio3` enable + 8-bit/3.0 V/HS config and filesystem/SELinux/cgroup config in `rmx3830/emmc-wip`; CI `48932862567` green; package staged; not probed on hardware |
@@ -68,20 +68,21 @@ evidence changes.
 
 ---
 
-## 2026-12-14 — session 13: PMIC extras (RTC, Type-C, thermal, poweroff)
+## 2026-12-14 — session 13: PMIC extras, CPU DVFS and LEDs
 
 **State:** another build-green line; **still no hardware report**. The new image
 is the integration image plus the SC2730 RTC, Type-C/PD, UMS9230 SoC thermal
-sensors, PMIC poweroff/restart and CPU DVFS. Unsigned and unflashed, like the
-others.
+sensors, PMIC poweroff/restart, CPU DVFS and PMIC LEDs. Unsigned and unflashed,
+like the others.
 
 ### Done
 
 - **Branch.** `rmx3830/pmic-extras` starts at `rmx3830/integration` and adds
   `23fd551` (RTC + Type-C/PD), `eeacd4b` (SoC thermal), `14956f9`
-  (poweroff/restart) and `7359223` (CPU DVFS + cooling). CI `49177710048` is
-  green (7m30s); the earlier extra runs `49151774732` and `49152606476` were
-  green too.
+  (poweroff/restart), `7359223` (CPU DVFS + cooling), `8f2d9d7` (PMIC LEDs)
+  and `1ae5810` (`NEW_LEDS` fix). CI `49179821573` is green (7m25s); the
+  earlier extra runs `49151774732`, `49152606476` and `49177710048` were
+  green. `49179562018` failed the gate before `NEW_LEDS` was added.
 - **RTC.** Enabled `CONFIG_RTC_CLASS` + `CONFIG_RTC_DRV_SC27XX`; the fork's
   `sc2730.dtsi` already has `rtc@200` (`sprd,sc2730-rtc`).
 - **Type-C/PD.** Enabled `CONFIG_TYPEC`, `CONFIG_TYPEC_TCPM` and
@@ -101,12 +102,16 @@ others.
   `cpufreq` node to `okay`. The driver reads the cluster DVFS bins from the
   eFuse and builds the OPP table over the SMCCC DVFS calls; CPU cooling is now
   available to the thermal zones.
+- **PMIC LEDs.** Enabled `CONFIG_NEW_LEDS`, `CONFIG_LEDS_CLASS` and
+  `CONFIG_LEDS_SC27XX_BLTC`; the fork's `sc2730.dtsi` already describes the
+  red/green/blue breathing-light channels. The first gate run `49179562018`
+  failed because `NEW_LEDS` is the parent menu symbol; `1ae5810` fixes it.
 - **CI verification.** The merged `.config` has all CPUfreq/thermal/Type-C/
-  poweroff symbols `=y`; `board.dts` from the CI DTB has `rtc@200`, `pd@e00`,
-  both thermal controllers and `cpufreq` with `status = "okay"`; no new build
-  warnings.
+  poweroff/LED symbols `=y`; `board.dts` from the CI DTB has `rtc@200`,
+  `pd@e00`, `led-controller@180`, both thermal controllers and `cpufreq` with
+  `status = "okay"`; no new build warnings.
 - **Package.** `out/kernel-test-pmic-extras-rmx3830.zip`
-  (sha256 `e979137e…`, 37,613,566 B), built from CI `49177710048` with the
+  (sha256 `a0e9269a…`, 37,621,695 B), built from CI `49179821573` with the
   stock vendor ramdisk; `unzip -t` clean. Local only.
 
 ### Limits
@@ -119,6 +124,8 @@ others.
   the trip points/calibration are still the fork's defaults, not measured C51
   values.
 - `poweroff`/`reboot` are expected to use the PMIC handlers; not tested.
+- PMIC LEDs are a low-risk regmap test; the blue channel may not be wired on
+  the C51 even though the fork DT exposes it.
 - eMMC/USB/FGU are included from the integration branch; the panel is not.
 
 ### Next actions
@@ -126,10 +133,11 @@ others.
 1. Hardware report for the panel preview remains the first gate; nothing new
    can be validated until the tester flashes one image.
 2. If the integration image works, try the PMIC-extras image for RTC,
-   `/sys/class/typec/`, thermal zones, and `poweroff`/`reboot`.
+   `/sys/class/typec/`, thermal zones, LEDs and `poweroff`/`reboot`.
 3. Record any probe errors (`sc27xx-pd`, `sprd_thermal`, `sc27xx-rtc`,
-   `sc27xx-poweroff`) with the exact dmesg line.
-4. Charger is still the main missing power feature; touch is still unported.
+   `sc27xx-bltc`, `sc27xx-poweroff`) with the exact dmesg line.
+4. Charger is still the main missing power feature; the live DT/dtbo is needed
+   to identify the actual charger path (Q22). Touch is still unported.
 
 ---
 
@@ -815,8 +823,9 @@ nothing is journalled before a panic, even though the script had truncated and r
 | Q17 | Does TCPM register the SC2730 Type-C port, and does anything switch MUSB role? | PMIC-extras run; user report, `/sys/class/typec/` |
 | Q18 | Do the UMS9230 thermal zones register and report plausible temperatures? | PMIC-extras run; user report, `/sys/class/thermal/` |
 | Q19 | Do `poweroff` and `reboot` reach the SC2730 sys_off handlers? | PMIC-extras run; user test |
-| Q20 | Does the PMIC-extras image boot with all seven feature blocks enabled? | package `e979137e…`; user flash/report |
-| Q21 | Does `sprd-cpufreq-v2` probe and expose sane CPU OPPs/governor? | package `e979137e…`; `/sys/devices/system/cpu/cpufreq/`, user report |
+| Q20 | Does the PMIC-extras image boot with all eight feature blocks enabled? | package `a0e9269a…`; user flash/report |
+| Q21 | Does `sprd-cpufreq-v2` probe and expose sane CPU OPPs/governor? | package `a0e9269a…`; `/sys/devices/system/cpu/cpufreq/`, user report |
+| Q23 | Does `leds-sc27xx-bltc` register the PMIC LED channels? | package `a0e9269a…`; `/sys/class/leds`, user report |
 | Q22 | Which charger path does the C51 actually use? The dumped generic board DT has `pmic_fchg` and `charger-manager` disabled, while the vendor HULK overlay has BQ2560x/BQ2597x but a different battery pack. | need the live `/proc/device-tree` or the real dtbo partition dump before enabling any external charger |
 
 Resolve Q5 (clock rates) and Q8 (reboot cause) with `scripts/collect-device-facts.sh`; Q7
