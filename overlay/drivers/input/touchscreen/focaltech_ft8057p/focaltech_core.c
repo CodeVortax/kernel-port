@@ -1831,7 +1831,7 @@ static void fts_resume_work(struct work_struct *work)
 static ssize_t ts_suspend_show(struct device *dev,
         struct device_attribute *attr, char *buf)
 {
-        struct fts_ts_data *pdata = platform_get_drvdata(to_platform_device(dev));
+        struct fts_ts_data *pdata = dev_get_drvdata(dev);
 
         return sprintf(buf, "%s\n",
                 pdata->suspended ? "true" : "false");
@@ -1840,7 +1840,7 @@ static ssize_t ts_suspend_show(struct device *dev,
 static ssize_t ts_suspend_store(struct device *dev,
         struct device_attribute *attr, const char *buf, size_t count)
 {
-        struct fts_ts_data *pdata = platform_get_drvdata(to_platform_device(dev));
+        struct fts_ts_data *pdata = dev_get_drvdata(dev);
 
         if ((buf[0] == '1') )
                 fts_ts_suspend(pdata->dev);
