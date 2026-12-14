@@ -432,8 +432,12 @@ assuming the block is clocked.
   `sprd,ums9230-hsphy`. `ums9230.dtsi` has both `hsphy` and `usb` nodes
   disabled, so the board enable is DTS plus `USB_MUSB_SPRD` /
   `PHY_SPRD_USB2` config, not a driver port.
-- The C51's Type-C/charger role-switch wiring is not represented; the
-  USB test node is peripheral-only (`dr_mode = "peripheral"`).
+- `rmx3830/full-wip` wires the graph link described under "Panel, backlight,
+  input and USB role" below: `dr_mode = "otg"`, a `usb-role-switch` marker and
+  a TCPM `usb-c-connector` endpoint.  The earlier `rmx3830/integration`,
+  `rmx3830/pmic-extras` and public panel-preview images remain peripheral-only
+  (`dr_mode = "peripheral"`).  The role link is build-verified, not
+  hardware-verified.
 
 ### Fuel gauge and battery (verified 2026-12-13)
 
@@ -459,9 +463,10 @@ assuming the block is clocked.
   and `pd@e00` (`sprd,sc2730-pd`); the fork's `sc2730.dtsi` combines them as
   `pmic_typec_pd: pd@e00` with regs `<0xe00>, <0x380>`.
 - The fork has `CONFIG_TYPEC_SC27XX_PD` / `drivers/usb/typec/tcpm/sc27xx_pd.c`;
-  TCPM gets a USB role switch only from the tcpc fwnode, and the C51 board DT
-  does not provide one, so MUSB stays peripheral-only even with Type-C/PD
-  enabled.
+  TCPM gets a USB role switch only from the tcpc fwnode.  The earlier C51
+  board DT did not provide one, so those images stayed peripheral-only even
+  with Type-C/PD enabled.  `rmx3830/full-wip` now adds a `usb-c-connector`
+  child with a graph endpoint to MUSB; this is build-verified only.
 - No mainline SC2730 charger/fast-charger driver is present yet; Type-C can
   report cable/PD state but cannot charge.
 - SoC thermal: the fork has `drivers/thermal/sprd_thermal.c`, matching
@@ -481,6 +486,42 @@ assuming the block is clocked.
   `sprd,sc2731-bltc` controller with red/green/blue channels.  The mainline
   `leds-sc27xx-bltc` driver is enough once `LEDS_CLASS` and
   `LEDS_SC27XX_BLTC` are enabled; it registers under `/sys/class/leds`.
+
+### Panel, backlight, input and USB role (build-verified 2026-12-14)
+
+- **Panel.** The C51 panel is FocalTech FT8057P-S, 720×1600, 4-lane DSI,
+  168 MHz, 90 fps (`lcd_ft8057p_s_ld_mipi_hd`, `lcd_id=ID23`).  The driver is
+  carried as `overlay/patches/0001-drm-panel-add-ft8057p-s.patch`, adds
+  compatible `focaltech,ft8057p-s-720x1600-panel`, and compiles in CI run
+  `49183743863`.  The board DTS wires no panel reset GPIO, so the driver
+  relies on the bootloader having left the panel powered and out of reset.
+- **Backlight.** The vendor HULK display DTS uses PWM channel 2, period
+  40000 ns (25 kHz), with `sprd,brightness-scale = <1023>` and the 256-entry
+  `brightness-levels` table copied into the board DTS.  The fork's PWM
+  controller is `pwm@643f0000` (`sprd,ums9230-pwm`, `sprd,ums512-pwm`); the
+  board uses the generic `pwm-backlight` driver, so the userspace node is
+  `/sys/class/backlight/backlight`.
+- **Keys.** The vendor HULK overlay defines power on PMIC EIC 1 (active low),
+  volume-up on PMIC EIC 4 (active high) and volume-down on AP GPIO 124
+  (active low).  These are now in `gpio-keys` with `KEY_POWER`,
+  `KEY_VOLUMEUP` and `KEY_VOLUMEDOWN`; the mapping comes from the vendor DTS,
+  not from the live C51 `/proc/device-tree`, and key delivery is untested.
+- **Vibrator.** The fork's `sc2730.dtsi` already contains
+  `vibrator@1b90` (`sprd,sc2730-vibrator`); the mainline
+  `drivers/input/misc/sc27xx-vibra.c` driver compiles when
+  `INPUT_SC27XX_VIBRA` is enabled.  No vibration has been observed.
+- **USB role switch.** `full-wip` sets MUSB `dr_mode = "otg"` and adds a
+  `usb-c-connector` child under the SC2730 TCPM node.  The connector endpoint
+  points at the MUSB `usb_hs_ep`, and the `usb-role-switch` marker on the MUSB
+  node lets `fwnode_usb_role_switch_get()` find the switch registered by
+  `drivers/usb/musb/sprd.c`.  This follows the Reeder S19 Max Pro S pattern,
+  but the C51 Type-C path is not hardware-verified.  VBUS boosting is absent,
+  so host mode only works with a self-powered peripheral.
+- **CI evidence.** Run `49183743863` built `panel-focaltech-ft8057p-s-720x1600.o`,
+  `sprd_dpu.o`, `sprd_dsi.o`, `pwm-sprd.o`, `pwm_bl.o`, `gpio_keys.o`,
+  `sc27xx-vibra.o`, `drivers/usb/roles/class.o` and the board DTB; the config
+  gates for the new symbols passed.  The resulting local package is
+  `out/full-test/kernel-test-full-rmx3830.zip` (sha256 `b3fdf8d8…`).
 
 ## Toolchain reality in this workspace
 
