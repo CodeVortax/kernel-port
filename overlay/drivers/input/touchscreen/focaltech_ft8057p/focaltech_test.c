@@ -42,8 +42,8 @@
 * Global variable or extern global variabls/functions
 *****************************************************************************/
 struct fts_test *fts_ftest;
-extern int touch_black_test;
-extern int tp_gesture;
+int touch_black_test;
+int tp_gesture;
 extern int fts_ex_mode_switch(enum _ex_mode mode, u8 value);
 struct test_funcs *test_func_list[] = {
     &test_func_ft8057,

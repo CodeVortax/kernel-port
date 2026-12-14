@@ -52,6 +52,12 @@ jobs:
         run: |
           set -eux
           cp -a overlay/arch/. kernel/arch/
+          if [ -d overlay/drivers ]; then
+            cp -a overlay/drivers/. kernel/drivers/
+          fi
+          if [ -d overlay/include ]; then
+            cp -a overlay/include/. kernel/include/
+          fi
           grep -q 'ums9230-hulk.dtb' kernel/arch/arm64/boot/dts/sprd/Makefile || \
             echo 'dtb-$(CONFIG_ARCH_SPRD) += ums9230-hulk.dtb' \
               >> kernel/arch/arm64/boot/dts/sprd/Makefile
@@ -140,6 +146,7 @@ jobs:
                    CONFIG_SND_SOC_SPRD_UMS9230 \
                    CONFIG_SND_SOC_SPRD_VBC_V4_DSP \
                    CONFIG_SND_SOC_SC2730 CONFIG_SND_SOC_UMS9230_DIGITAL \
+                   CONFIG_TOUCHSCREEN_FOCALTECH_FT8057P \
                    CONFIG_PSTORE_RAM CONFIG_PSTORE_CONSOLE; do
             grep -q "^$s=y" .config || { echo "missing $s"; exit 1; }
           done
