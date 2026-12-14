@@ -55,6 +55,15 @@ jobs:
           grep -q 'ums9230-hulk.dtb' kernel/arch/arm64/boot/dts/sprd/Makefile || \
             echo 'dtb-$(CONFIG_ARCH_SPRD) += ums9230-hulk.dtb' \
               >> kernel/arch/arm64/boot/dts/sprd/Makefile
+          if [ -d overlay/patches ]; then
+            for p in overlay/patches/*.patch; do
+              [ -e "$p" ] || continue
+              git -C kernel apply "$PWD/$p"
+            done
+          fi
+          test -f kernel/drivers/gpu/drm/panel/panel-focaltech-ft8057p-s-720x1600.c
+          grep -q 'panel-focaltech-ft8057p-s-720x1600.o' \
+            kernel/drivers/gpu/drm/panel/Makefile
           git -C kernel status --short
 
       - name: Toolchain
@@ -119,6 +128,13 @@ jobs:
                    CONFIG_USB_MUSB_HDRC CONFIG_USB_MUSB_SPRD \
                    CONFIG_PHY_SPRD_USB2 CONFIG_USB_CONFIGFS \
                    CONFIG_USB_CONFIGFS_F_FS CONFIG_USB_F_FS \
+                   CONFIG_USB_ROLE_SWITCH \
+                   CONFIG_DRM CONFIG_DRM_SPRD \
+                   CONFIG_DRM_PANEL_FOCALTECH_FT8057P_S_720_1600 \
+                   CONFIG_IOMMU_SUPPORT CONFIG_SPRD_IOMMU \
+                   CONFIG_PWM CONFIG_PWM_SPRD CONFIG_BACKLIGHT_PWM \
+                   CONFIG_INPUT_KEYBOARD CONFIG_KEYBOARD_GPIO \
+                   CONFIG_INPUT_EVDEV CONFIG_INPUT_SC27XX_VIBRA \
                    CONFIG_PSTORE_RAM CONFIG_PSTORE_CONSOLE; do
             grep -q "^$s=y" .config || { echo "missing $s"; exit 1; }
           done
