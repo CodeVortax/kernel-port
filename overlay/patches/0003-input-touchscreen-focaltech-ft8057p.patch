@@ -1,0 +1,28 @@
+--- a/drivers/input/touchscreen/Kconfig
++++ b/drivers/input/touchscreen/Kconfig
+@@ -332,6 +332,15 @@
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called dynapro.
+ 
++config TOUCHSCREEN_FOCALTECH_FT8057P
++	tristate "FocalTech FT8057P SPI touchscreen"
++	depends on SPI
++	depends on GPIOLIB
++	help
++	  Say Y here to enable the FocalTech FT8057P SPI touchscreen
++	  controller found on the Realme C51 (RMX3830).  This is a port
++	  of the vendor FTS driver with the FT8057P firmware protocol.
++
+ config TOUCHSCREEN_HAMPSHIRE
+ 	tristate "Hampshire serial touchscreen"
+ 	select SERIO
+--- a/drivers/input/touchscreen/Makefile
++++ b/drivers/input/touchscreen/Makefile
+@@ -34,6 +34,7 @@
+ obj-$(CONFIG_TOUCHSCREEN_DA9052)	+= da9052_tsi.o
+ obj-$(CONFIG_TOUCHSCREEN_DYNAPRO)	+= dynapro.o
+ obj-$(CONFIG_TOUCHSCREEN_EDT_FT5X06)	+= edt-ft5x06.o
++obj-$(CONFIG_TOUCHSCREEN_FOCALTECH_FT8057P)	+= focaltech_ft8057p/
+ obj-$(CONFIG_TOUCHSCREEN_HAMPSHIRE)	+= hampshire.o
+ obj-$(CONFIG_TOUCHSCREEN_HYCON_HY46XX)	+= hycon-hy46xx.o
+ obj-$(CONFIG_TOUCHSCREEN_GUNZE)		+= gunze.o
