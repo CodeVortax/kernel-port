@@ -444,7 +444,7 @@ static int sgm41512_probe(struct i2c_client *client)
 	}
 
 	psy_cfg.drv_data = sgm;
-	psy_cfg.of_node = dev->of_node;
+	psy_cfg.fwnode = dev_fwnode(dev);
 	sgm->psy = devm_power_supply_register(dev, &sgm41512_desc, &psy_cfg);
 	if (IS_ERR(sgm->psy))
 		return dev_err_probe(dev, PTR_ERR(sgm->psy),
