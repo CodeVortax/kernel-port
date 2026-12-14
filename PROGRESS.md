@@ -33,12 +33,13 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F4 | Panel test preview (FT8057P-S) | **WIP** | branch `rmx3830/panel-ft8057p` @ `a960623`; CI `49107203449` green; public pre-release `panel-preview-49107203449`; unsigned, untested |
 | F5 | eMMC + USB + FGU integration | **WIP** | branch `rmx3830/integration` @ `8217fa7`; CI `49149392205` green (12m30s); package 37,511,426 B, sha256 `a164df3b…`; untested |
 | F6 | PMIC extras + CPU DVFS/LEDs | **WIP** | branch `rmx3830/pmic-extras` @ `1ae5810`; CI `49179821573` green (7m25s); package 37,621,695 B, sha256 `a0e9269a…`; untested |
+| F7 | Full panel + PMIC + input image | **WIP** | branch `rmx3830/full-wip` @ `877b5cc`; CI `49183743863` green (7m49s); package 37,699,122 B, sha256 `b3fdf8d8…`; panel/backlight/keys/USB role untested |
 
 ---
 
 ## Port progress by area
 
-**First-boot readiness ~92% · daily driver ~28% · vendor blobs 0% (blocked)**
+**First-boot readiness ~94% · daily driver ~29% · vendor blobs 0% (blocked)**
 
 Rough estimates for the C51 scope, not a promise: `100%` means **built and
 verified on this phone**. A green CI build counts as partial for hardware
@@ -49,9 +50,9 @@ evidence changes.
 |---|---:|---|---|
 | Overlay repo, CI, docs | 100 | **DONE** | public `CodeVortax/kernel-port`; run `48881680613` green; final `Image` + DTB + `.config` artifacts |
 | Pinned fork base | 100 | **DONE** | `ums9230-mainline/linux` @ `4a5b97b8` (Linux 7.1.0-rc1), imported only |
-| Board DTS (first-boot subset) | 96 | **WIP** | memory, UART1, `/chosen` framebuffer, ramoops, eMMC, USB peripheral, FGU battery table, Type-C/PD and display-disabled subtree; touch, charger and full rail/OPP data remain |
-| Kernel config fragment | 99 | **WIP** | gates cover SPI/ADI/MFD/regulator/simpledrm/fbcon/pstore, initramfs/LZ4/bootconfig/tmpfs/devtmpfs/NET/binder, eMMC/filesystems, USB gadget, FGU ADC/eFuse/EIC, RTC, Type-C TCPM, thermal, CPU DVFS, PMIC LEDs and poweroff; probes untested |
-| Framebuffer console | 65 | **WIP** | simpledrm + `memory-region` path verified in source; 720x1600/stride/format is a guess; not seen on hardware |
+| Board DTS (first-boot subset) | 97 | **WIP** | memory, UART1, `/chosen`, ramoops, eMMC, USB OTG role link, FGU battery table, Type-C/PD connector, display/panel, PWM backlight, power/volume keys; touch, charger, audio and full rail/OPP data remain |
+| Kernel config fragment | 99 | **WIP** | gates cover SPI/ADI/MFD/regulator/simpledrm/fbcon/pstore, initramfs/LZ4/bootconfig/tmpfs/devtmpfs/NET/binder, eMMC/filesystems, USB gadget/role switch, FGU ADC/eFuse/EIC, RTC, Type-C TCPM, thermal, CPU DVFS, PMIC LEDs/poweroff, DRM panel/PWM backlight, gpio-keys and vibrator; probes untested |
+| Framebuffer console | 70 | **WIP** | simpledrm fallback compiled, DT node disabled for the DRM fbdev console; DPU/DSI/FT8057P-S panel and PWM backlight compile and are in the CI DTB; not seen on hardware |
 | `boot.img` / `vendor_boot.img` packing | 95 | **WIP** | packed from run `48881680613` and payload-hash-verified (kernel + DTBO); v4 addresses, 36 MB vendor ramdisk, 57 B bootconfig; unsigned and not flashed |
 | First hardware boot | 0 | **TODO** | not attempted; needs the packed images and a user flash |
 | PMIC / regulators (SC2730) | 70 | **WIP** | MFD + regulator + ADI build; RTC, Type-C TCPM, thermal and poweroff configs build; T612 rail values and probes untested |
@@ -59,12 +60,83 @@ evidence changes.
 | Charger / battery / fuel gauge | 55 | **WIP** | SC2730 FGU with C51 ATL OCV table; Type-C/PD TCPM enabled but no SC2730 charger/fast-charger driver, so charging is not supported yet |
 | Thermal / CPU DVFS | 55 | **WIP** | `sprd_thermal` + `sprd-cpufreq-v2` + `CPU_THERMAL` enabled; CPU cooling maps now have devices; trip points/calibration untested |
 | Storage (eMMC) | 60 | **WIP** | `sdio3` enable + 8-bit/3.0 V/HS config and filesystem/SELinux/cgroup config in `rmx3830/emmc-wip`; CI `48932862567` green; package staged; not probed on hardware |
-| USB | 45 | **WIP** | MUSB + UMS9230 HS PHY enabled, `vddusb33` always-on, peripheral-only; CI `49124075652` green; package staged; enumeration untested |
-| Display (DPU/DSI) | 55 | **WIP** | FT8057P-S panel driver patch, DSI/DPU board wiring and simpledrm-off console in `rmx3830/panel-ft8057p`; CI `49107203449` green; public preview published; panel untested |
+| USB | 55 | **WIP** | MUSB + UMS9230 HS PHY, `vddusb33` always-on; `full-wip` adds `dr_mode = "otg"`, MUSB role switch, TCPM connector graph and `USB_ROLE_SWITCH`; CI `49183743863` green; no VBUS boost; enumeration/role untested |
+| Display (DPU/DSI) | 70 | **WIP** | FT8057P-S panel driver patch, DPU/DSI board wiring and simpledrm-off console on `full-wip`; panel + PWM backlight compile and are in the CI DTB; CI `49183743863` green; panel/backlight untested |
+| Input (keys/vibrator) | 55 | **WIP** | `gpio-keys` uses the stock HULK mapping (power PMIC EIC1, vol-up EIC4, vol-down AP GPIO124); `sc27xx-vibra` enabled; both compile; no key event or vibration observed |
 | Touch | 5 | **TODO** | no mainline driver; vendor wiring (SPI3, GPIO144/145) known |
 | Audio | 10 | **TODO** | codec/DMA nodes in the fork; board wiring unverified |
 | Modem / camera / WiFi / GPU | 0 | **BLOCKED** | 5.15 vendor blobs; out of scope for 7.1 |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
+
+---
+
+## 2026-12-14 — session 14: panel, backlight, keys, vibrator and USB role
+
+**State:** a new build-green combined branch, still **no hardware report**. This
+is the first image that carries the panel and the PMIC/eMMC/USB/FGU work
+together. It also adds the PWM backlight, the stock power/volume keys, the
+PMIC vibrator and a Type-C-to-MUSB role-switch link. Unsigned and unflashed.
+
+### Done
+
+- **Branch.** `rmx3830/full-wip` starts at `rmx3830/pmic-extras` and adds
+  `35e8789` (FT8057P-S patch carried under `overlay/patches/`, applied by CI
+  before the build) and `877b5cc` (DTS/config for display, backlight, keys and
+  USB role). CI `49183743863` is green in 7m49s; no build warnings.
+- **Panel.** The existing FT8057P-S driver patch is applied in CI; `&disp`,
+  `&dpu` and `&dsi` are enabled, the panel node is a child of `&dsi`, and the
+  framebuffer console moves to DPU/DSI by disabling the `simple-framebuffer`
+  DT node. The framebuffer region stays at `0x9caa8000`/`0x13d8000` and now
+  carries `iommu-addresses = <&dpu …>`.
+- **Backlight.** Added a `pwm-backlight` node on PWM channel 2, period 40000 ns
+  (25 kHz), using the vendor HULK brightness table. Enabled `PWM`,
+  `PWM_SPRD`, `BACKLIGHT_CLASS_DEVICE` and `BACKLIGHT_PWM`.
+- **Keys.** Added `gpio-keys` with the vendor HULK mapping: power on PMIC EIC
+  1 (active low), volume-up on PMIC EIC 4 (active high), volume-down on AP
+  GPIO 124 (active low). Enabled `INPUT_KEYBOARD`, `KEYBOARD_GPIO` and
+  `INPUT_EVDEV`.
+- **Vibrator.** Enabled `INPUT_MISC` + `INPUT_SC27XX_VIBRA`; the fork's
+  `sc2730.dtsi` already has `vibrator@1b90` (`sprd,sc2730-vibrator`).
+- **USB role switch.** Changed `&usb` to `dr_mode = "otg"`, added the
+  `usb-role-switch` marker and a `usb_hs_ep` graph endpoint. Added a
+  `usb-c-connector` child under `&pmic_typec_pd` with the graph endpoint to
+  `usb_hs_ep`, so TCPM can drive the MUSB role switch. Enabled
+  `USB_ROLE_SWITCH`. There is still no VBUS boost, so host mode is only
+  useful with a self-powered device.
+- **CI verification.** The build log shows `panel-focaltech-ft8057p-s-720x1600.o`,
+  `sprd_dpu.o`, `sprd_dsi.o`, `pwm-sprd.o`, `pwm_bl.o`, `gpio_keys.o`,
+  `sc27xx-vibra.o` and `drivers/usb/roles/class.o`; the CI DTB has the panel,
+  connector, backlight, keys, PWM and `dr_mode = "otg"` nodes. All new config
+  gates passed.
+- **Package.** `out/full-test/kernel-test-full-rmx3830.zip`
+  (37,699,122 B, sha256 `b3fdf8d847b5d1843b67159293e1e971e640b3cd8b0e9aaa56c64814eb87c862`)
+  built from CI `49183743863`; `test.txt` inside covers panel/backlight, keys,
+  vibrator, USB role, RTC/thermal/CPUfreq/LEDs and the restore path. Local only.
+
+### Limits
+
+- No hardware has run this branch. The panel may stay black or hang the DPU,
+  and the backlight table may not match the panel's actual curve.
+- The key GPIO mapping is from the vendor HULK overlay, not from the live
+  `/proc/device-tree`; pinctrl/mux state is unverified.
+- The USB role link is wired like the Reeder board, but the C51 Type-C path is
+  unproven. Without VBUS boosting, host mode has no power for a bus-powered
+  device. Charger detection/charging is still absent (Q22).
+- Touch, audio, camera, WiFi/BT, modem and GPU remain out of scope; eMMC HS200/
+  HS400 and T612-specific OPP/rail data are still not enabled.
+- `full-wip` is a test line; the known-good fallback image must stay available.
+
+### Next actions
+
+1. Flash this package only after the earlier eMMC/PMIC images have been
+   reported, or use it with the fallback ready. Record the first visible panel
+   lines and the exact dpu/dsi/panel/backlight dmesg errors.
+2. Press power/volume keys and check `getevent -l`; test the vibrator if a
+   force-feedback tool exists.
+3. Check `/sys/class/usb_role/` and `/sys/class/typec/` before and after cable
+   attach; test host mode only with a self-powered device.
+4. If the panel path works, add touch and charger next; if it panics, keep
+   `full-wip` out of the default line and use the panel branch for debugging.
 
 ---
 
@@ -820,12 +892,15 @@ nothing is journalled before a panic, even though the script had truncated and r
 | Q14 | Does the bootloader accept the unsigned 7.1 `boot.img` / `vendor_boot.img`? | first flash — no 7.1 image has been booted yet |
 | Q15 | Does the combined eMMC + USB + FGU image boot and keep all three probes? | integration run `49149392205`; user flash/report |
 | Q16 | Does the SC2730 RTC probe and report a sane date/time? | PMIC-extras run `49152606476`; user report, `/sys/class/rtc/rtc0` |
-| Q17 | Does TCPM register the SC2730 Type-C port, and does anything switch MUSB role? | PMIC-extras run; user report, `/sys/class/typec/` |
+| Q17 | Does TCPM register the SC2730 Type-C port, and does the new connector graph switch the MUSB role? | `full-wip` run `49183743863`; user report, `/sys/class/typec/`, `/sys/class/usb_role/` |
 | Q18 | Do the UMS9230 thermal zones register and report plausible temperatures? | PMIC-extras run; user report, `/sys/class/thermal/` |
 | Q19 | Do `poweroff` and `reboot` reach the SC2730 sys_off handlers? | PMIC-extras run; user test |
 | Q20 | Does the PMIC-extras image boot with all feature blocks enabled? | package `a0e9269a…`; user flash/report |
 | Q21 | Does `sprd-cpufreq-v2` probe and expose sane CPU OPPs/governor? | package `a0e9269a…`; `/sys/devices/system/cpu/cpufreq/`, user report |
 | Q23 | Does `leds-sc27xx-bltc` register the PMIC LED channels? | package `a0e9269a…`; `/sys/class/leds`, user report |
+| Q24 | Does the DPU/DSI/FT8057P-S path bring up the panel and the DRM fbdev console, and does PWM channel 2 light the backlight? | `full-wip` package `b3fdf8d8…`; user photo/dmesg, `/sys/class/drm/`, `/sys/class/backlight/` |
+| Q25 | Do the stock HULK key GPIOs and the SC2730 vibrator produce input/vibration events? | `full-wip` package; `getevent -l`, `/sys/class/input/` |
+| Q26 | Does the Type-C connector graph actually switch MUSB between device and host roles? | `full-wip` package; `/sys/class/usb_role/`, cable attach/detach; host test needs a self-powered device |
 | Q22 | Which charger path does the C51 actually use? The dumped generic board DT has `pmic_fchg` and `charger-manager` disabled, while the vendor HULK overlay has BQ2560x/BQ2597x but a different battery pack. | need the live `/proc/device-tree` or the real dtbo partition dump before enabling any external charger |
 
 Resolve Q5 (clock rates) and Q8 (reboot cause) with `scripts/collect-device-facts.sh`; Q7
