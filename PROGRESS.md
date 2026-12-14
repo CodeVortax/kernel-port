@@ -34,6 +34,7 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F5 | eMMC + USB + FGU integration | **WIP** | branch `rmx3830/integration` @ `8217fa7`; CI `49149392205` green (12m30s); package 37,511,426 B, sha256 `a164df3b…`; untested |
 | F6 | PMIC extras + CPU DVFS/LEDs | **WIP** | branch `rmx3830/pmic-extras` @ `1ae5810`; CI `49179821573` green (7m25s); package 37,621,695 B, sha256 `a0e9269a…`; untested |
 | F7 | Full panel + PMIC + input image | **WIP** | branch `rmx3830/full-wip` @ `877b5cc`; CI `49183743863` green (7m49s); package 37,699,122 B, sha256 `b3fdf8d8…`; panel/backlight/keys/USB role untested |
+| F8 | Audio + PMIC ADC thermal image | **WIP** | branch `rmx3830/audio-thermal-wip` @ `f01487f`; CI `49235239282` green (9m50s); package 37,858,130 B, sha256 `fe17975b…`; audio/thermals untested |
 
 ---
 
@@ -50,23 +51,84 @@ evidence changes.
 |---|---:|---|---|
 | Overlay repo, CI, docs | 100 | **DONE** | public `CodeVortax/kernel-port`; run `48881680613` green; final `Image` + DTB + `.config` artifacts |
 | Pinned fork base | 100 | **DONE** | `ums9230-mainline/linux` @ `4a5b97b8` (Linux 7.1.0-rc1), imported only |
-| Board DTS (first-boot subset) | 97 | **WIP** | memory, UART1, `/chosen`, ramoops, eMMC, USB OTG role link, FGU battery table, Type-C/PD connector, display/panel, PWM backlight, power/volume keys; touch, charger, audio and full rail/OPP data remain |
-| Kernel config fragment | 99 | **WIP** | gates cover SPI/ADI/MFD/regulator/simpledrm/fbcon/pstore, initramfs/LZ4/bootconfig/tmpfs/devtmpfs/NET/binder, eMMC/filesystems, USB gadget/role switch, FGU ADC/eFuse/EIC, RTC, Type-C TCPM, thermal, CPU DVFS, PMIC LEDs/poweroff, DRM panel/PWM backlight, gpio-keys and vibrator; probes untested |
+| Board DTS (first-boot subset) | 98 | **WIP** | memory, UART1, `/chosen`, ramoops, eMMC, USB OTG role link, FGU battery table, Type-C/PD connector, display/panel, PWM backlight, power/volume keys, audio card and PMIC ADC thermistors; touch, charger and full rail/OPP data remain |
+| Kernel config fragment | 99 | **WIP** | gates cover SPI/ADI/MFD/regulator/simpledrm/fbcon/pstore, initramfs/LZ4/bootconfig/tmpfs/devtmpfs/NET/binder, eMMC/filesystems, USB gadget/role switch, FGU ADC/eFuse/EIC, RTC, Type-C TCPM, thermal, CPU DVFS, PMIC LEDs/poweroff, DRM panel/PWM backlight, gpio-keys, vibrator, audio card/PMIC/digital codec and generic ADC thermal; probes untested |
 | Framebuffer console | 70 | **WIP** | simpledrm fallback compiled, DT node disabled for the DRM fbdev console; DPU/DSI/FT8057P-S panel and PWM backlight compile and are in the CI DTB; not seen on hardware |
 | `boot.img` / `vendor_boot.img` packing | 95 | **WIP** | packed from run `48881680613` and payload-hash-verified (kernel + DTBO); v4 addresses, 36 MB vendor ramdisk, 57 B bootconfig; unsigned and not flashed |
 | First hardware boot | 0 | **TODO** | not attempted; needs the packed images and a user flash |
 | PMIC / regulators (SC2730) | 70 | **WIP** | MFD + regulator + ADI build; RTC, Type-C TCPM, thermal and poweroff configs build; T612 rail values and probes untested |
 | RTC / Type-C / thermal / poweroff / LEDs | 65 | **WIP** | RTC, LEDs and poweroff are config-only; Type-C enabled via `pmic_typec_pd`; SoC thermal + CPU cooling enabled; package CI `49179821573` green; no hardware probe |
 | Charger / battery / fuel gauge | 55 | **WIP** | SC2730 FGU with C51 ATL OCV table; Type-C/PD TCPM enabled but no SC2730 charger/fast-charger driver, so charging is not supported yet |
-| Thermal / CPU DVFS | 55 | **WIP** | `sprd_thermal` + `sprd-cpufreq-v2` + `CPU_THERMAL` enabled; CPU cooling maps now have devices; trip points/calibration untested |
+| Thermal / CPU DVFS | 60 | **WIP** | `sprd_thermal` + `sprd-cpufreq-v2` + `CPU_THERMAL` enabled; `audio-thermal-wip` adds board/PA/charger generic-adc-thermal zones on PMIC ADC 1/2/4; trip points/calibration and readings untested |
 | Storage (eMMC) | 60 | **WIP** | `sdio3` enable + 8-bit/3.0 V/HS config and filesystem/SELinux/cgroup config in `rmx3830/emmc-wip`; CI `48932862567` green; package staged; not probed on hardware |
 | USB | 55 | **WIP** | MUSB + UMS9230 HS PHY, `vddusb33` always-on; `full-wip` adds `dr_mode = "otg"`, MUSB role switch, TCPM connector graph and `USB_ROLE_SWITCH`; CI `49183743863` green; no VBUS boost; enumeration/role untested |
 | Display (DPU/DSI) | 70 | **WIP** | FT8057P-S panel driver patch, DPU/DSI board wiring and simpledrm-off console on `full-wip`; panel + PWM backlight compile and are in the CI DTB; CI `49183743863` green; panel/backlight untested |
 | Input (keys/vibrator) | 55 | **WIP** | `gpio-keys` uses the stock HULK mapping (power PMIC EIC1, vol-up EIC4, vol-down AP GPIO124); `sc27xx-vibra` enabled; both compile; no key event or vibration observed |
 | Touch | 5 | **TODO** | no mainline driver; vendor wiring (SPI3, GPIO144/145) known |
-| Audio | 10 | **TODO** | codec/DMA nodes in the fork; board wiring unverified |
+| Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
 | Modem / camera / WiFi / GPU | 0 | **BLOCKED** | 5.15 vendor blobs; out of scope for 7.1 |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
+
+---
+
+## 2026-12-14 — session 15: audio card and PMIC ADC thermistors
+
+**State:** another build-green test branch, still **no hardware report**. It
+adds the UMS9230 audio card with the SC2730 PMIC codec and three board-level
+PMIC ADC thermal zones on top of the full panel/PMIC/input image. Unsigned and
+unflashed.
+
+### Done
+
+- **Branch.** `rmx3830/audio-thermal-wip` starts at `rmx3830/full-wip` and adds
+  `f01487f` (audio + thermal DTS/config/gates). CI `49235239282` is green in
+  9m50s; no build warnings.
+- **Audio.** Enabled `SOUND`, `SND`, `SND_SOC`, `SND_SOC_SPRD`,
+  `SPRD_AGDSP`, `SND_SOC_SPRD_UMS9230`, `SND_SOC_SPRD_VBC_V4_DSP`,
+  `SND_SOC_SC2730` and `SND_SOC_UMS9230_DIGITAL`. The board `&sound` node is
+  now `okay` with `model = "rmx3830"` and two backends:
+  - `IIS0` -> `<&dig_codec 0>, <&sc2730_codec 0>`
+  - `IIS1` -> `<&dig_codec 1>, <&sc2730_codec 1>`
+  Both use I2S, frame inversion and `sprd,fixed-fmt = <24>`. The DAPM routes
+  follow the stock C51 card: headphone and speaker from `HPL_OUT`/`HPR_OUT`,
+  earpiece from `EAR_OUT`. The stock board DTS has no separate speaker-amp
+  GPIO, so no external amplifier node is added.
+- **PMIC ADC thermals.** Added generic-adc-thermal sensors on PMIC ADC channels
+  1 (board), 2 (PA) and 4 (charger), using the stock lookup table, plus
+  `board-thermal`, `pa-thermal` and `chg-thermal` zones under the existing
+  `/thermal-zones`. Enabled `CONFIG_GENERIC_ADC_THERMAL`. The charger zone is
+  a read-only sensor; it does not enable charging.
+- **CI verification.** The build log contains `sc2730.o`,
+  `ums9230-digital.o`, `sprd-card-common.o`, `ums9230-card.o`,
+  `sprd-pcm-dma.o`, `sprd-mcdt.o`, `vbc-v4-dsp.o`, `thermal-generic-adc.o` and
+  `sprd_thermal.o`; the CI DTB has the `sound` node with both IIS links, the
+  enabled PMIC codec, the three sensors and the three zones. All new config
+  gates passed.
+- **Package.** `out/audio-test/kernel-test-audio-thermal-rmx3830.zip`
+  (37,858,130 B, sha256 `fe17975bc75a752e45b19a4ff0bafb6d15e4e0d4283722afd25e04028f031d4e`)
+  built from CI `49235239282`; `test.txt` inside covers the audio card,
+  playback, PMIC ADC zones and the previous panel/PMIC tests. Local only.
+
+### Limits
+
+- No hardware has run this branch. The audio card may probe but stay silent,
+  the speaker path is the least certain, and no headset-jack driver is wired.
+- The PMIC ADC thermistor lookup table is copied from the stock board; the
+  channels/values are not measured on this phone.
+- `chg-thermal` exists only as a readout; charger detection/charging is still
+  absent (Q22).
+- Panel/backlight, keys, vibrator and USB role are inherited from `full-wip`
+  and remain untested.
+
+### Next actions
+
+1. Check `/proc/asound/cards` and the `sound/snd/asoc/sc2730/ums9230` dmesg
+   lines; report whether the card probes.
+2. Try headphone/earpiece/speaker playback only after recording the card state;
+   if silent, capture the DAPM route/control state.
+3. Read the new `board-thermal`, `pa-thermal` and `chg-thermal` zones.
+4. Keep the full-wip and earlier fallback packages available; if audio breaks
+   boot, use the non-audio `full-wip` image.
 
 ---
 
@@ -901,6 +963,9 @@ nothing is journalled before a panic, even though the script had truncated and r
 | Q24 | Does the DPU/DSI/FT8057P-S path bring up the panel and the DRM fbdev console, and does PWM channel 2 light the backlight? | `full-wip` package `b3fdf8d8…`; user photo/dmesg, `/sys/class/drm/`, `/sys/class/backlight/` |
 | Q25 | Do the stock HULK key GPIOs and the SC2730 vibrator produce input/vibration events? | `full-wip` package; `getevent -l`, `/sys/class/input/` |
 | Q26 | Does the Type-C connector graph actually switch MUSB between device and host roles? | `full-wip` package; `/sys/class/usb_role/`, cable attach/detach; host test needs a self-powered device |
+| Q27 | Does the UMS9230 audio card probe with the IIS0/IIS1 -> digital/SC2730 codec links, and does headphone/earpiece/speaker playback work? | `audio-thermal-wip` package `fe17975b…`; `/proc/asound/cards`, dmesg, playback test |
+| Q28 | Do the PMIC ADC board/PA/charger thermal zones report plausible temperatures? | `audio-thermal-wip` package; `/sys/class/thermal/thermal_zone*/type` and `temp` |
+| Q29 | Which headset-jack driver/path does the C51 need? The stock node is `unisoc,headset`; the fork has no matching driver. | audio follow-up; live DT/jack GPIO and ADC channel |
 | Q22 | Which charger path does the C51 actually use? The dumped generic board DT has `pmic_fchg` and `charger-manager` disabled, while the vendor HULK overlay has BQ2560x/BQ2597x but a different battery pack. | need the live `/proc/device-tree` or the real dtbo partition dump before enabling any external charger |
 
 Resolve Q5 (clock rates) and Q8 (reboot cause) with `scripts/collect-device-facts.sh`; Q7
