@@ -523,6 +523,35 @@ assuming the block is clocked.
   gates for the new symbols passed.  The resulting local package is
   `out/full-test/kernel-test-full-rmx3830.zip` (sha256 `b3fdf8d8…`).
 
+### Audio and PMIC ADC thermal (build-verified 2026-12-14)
+
+- **Stock audio topology.** The stock board DTS has `sound@0` with compatible
+  `unisoc,vbc-v4-codec-sc2730`, the PMIC analog codec at
+  `audio-codec@1000` (`unisoc,sc2730-audio-codec`), the AGCP digital codec at
+  `audio-codec@56750000` (`unisoc,audio-codec-dig-agcp`), the VBC at
+  `vbc@56480000` (`unisoc,qogirl6-vbc`) and the AGDSP power domain. The stock
+  card is disabled but documents the routing: headphone and external speaker
+  from the HP pin, earpiece from the EAR pin, and mic/headset inputs.
+- **Mainline wiring.** The fork card is `sprd,ums9230-audio-card`
+  (`sound/soc/sprd/ums9230-card.c`); `sprd-card-common.c` parses child links
+  named after the card's DAI links and reads their `codec` child.
+  `rmx3830/audio-thermal-wip` enables `&sound` with IIS0 and IIS1 links:
+  `sound-dai = <&dig_codec 0>, <&sc2730_codec 0>` and the IIS1 equivalents,
+  both I2S/24-bit/frame-inverted. The DAPM routes are `Headphones` from
+  `HPL_OUT`/`HPR_OUT`, `Speaker` from the same two outputs, and `Earpiece`
+  from `EAR_OUT`. The stock board DTS has no separate speaker-amplifier GPIO.
+- **Thermal sensors.** The stock board has `generic-adc-thermal` nodes on
+  PMIC ADC channels 1 (board), 2 (PA) and 4 (charger), all with the same
+  lookup table. `rmx3830/audio-thermal-wip` adds those nodes plus
+  `board-thermal`, `pa-thermal` and `chg-thermal` zones. The charger zone is
+  only a temperature readout; it does not enable charging.
+- **CI evidence.** Run `49235239282` built `sc2730.o`, `ums9230-digital.o`,
+  `sprd-card-common.o`, `ums9230-card.o`, `sprd-pcm-dma.o`, `sprd-mcdt.o`,
+  `vbc-v4-dsp.o`, `thermal-generic-adc.o` and `sprd_thermal.o`; the CI DTB has
+  the two IIS links, the enabled PMIC codec, the three ADC sensors and the
+  three zones.  No playback or temperature reading has been observed on
+  hardware.
+
 ## Toolchain reality in this workspace
 
 `git`, `clang`, `make`, `gcc`, `dtc`, `fdtoverlay`, `unpack_bootimg`, `magiskboot`, `avbtool`
