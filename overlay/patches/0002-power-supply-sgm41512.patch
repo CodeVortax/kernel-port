@@ -1,0 +1,28 @@
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -850,6 +850,15 @@
+ 	  charge management and system power path management devices for single
+ 	  cell Li-ion and Li-polymer batteries.
+ 
++config CHARGER_SGM41512
++	tristate "SGM41512 battery charger driver"
++	depends on I2C
++	help
++	  Say Y to enable support for the SGM41512 switch-mode battery
++	  charger.  This minimal driver configures the autonomous charge
++	  path and exposes the charger status through the power_supply
++	  class.
++
+ config CHARGER_RK817
+ 	tristate "Rockchip RK817 PMIC Battery Charger"
+ 	depends on MFD_RK8XX
+--- a/drivers/power/supply/Makefile
++++ b/drivers/power/supply/Makefile
+@@ -106,6 +106,7 @@
+ obj-$(CONFIG_CHARGER_BQ25890)	+= bq25890_charger.o
+ obj-$(CONFIG_CHARGER_BQ25980)	+= bq25980_charger.o
+ obj-$(CONFIG_CHARGER_BQ256XX)	+= bq256xx_charger.o
++obj-$(CONFIG_CHARGER_SGM41512)	+= sgm41512.o
+ obj-$(CONFIG_CHARGER_RK817)	+= rk817_charger.o
+ obj-$(CONFIG_CHARGER_SMB347)	+= smb347-charger.o
+ obj-$(CONFIG_CHARGER_TPS65090)	+= tps65090-charger.o

@@ -43,6 +43,11 @@ CONFIG_NVMEM_SC27XX_EFUSE=y
 CONFIG_GPIOLIB=y
 CONFIG_GPIO_PMIC_EIC_SPRD=y
 
+# SGM41512 charger on I2C2.  The full OPLUS charger stack is 5.15-only;
+# this minimal driver uses the autonomous charge path with conservative
+# limits from the board DTS and exposes the standard power_supply class.
+CONFIG_CHARGER_SGM41512=y
+
 # SC2730 RTC and Type-C/PD.  The RTC is a small always-on block; the Type-C
 # TCPM driver registers the PMIC port and drives the MUSB role switch through
 # the board connector graph added below.
