@@ -2,9 +2,10 @@
 # Merged on top of arch/arm64/configs/defconfig for the UMS9230 fork.
 #
 # This branch combines the PMIC/eMMC/USB/FGU work with the FT8057P-S panel,
-# PWM backlight, GPIO keys and the Type-C data-role switch.  simpledrm stays
-# built in as a fallback but its DT node is disabled; the console is the DRM
-# fbdev on the panel.
+# PWM backlight, GPIO keys, the Type-C data-role switch, the SC2730 PMIC
+# codec and the board/PA/charger ADC thermistors.  simpledrm stays built in as
+# a fallback but its DT node is disabled; the console is the DRM fbdev on the
+# panel.
 
 # Platform
 CONFIG_ARCH_SPRD=y
@@ -43,8 +44,8 @@ CONFIG_GPIOLIB=y
 CONFIG_GPIO_PMIC_EIC_SPRD=y
 
 # SC2730 RTC and Type-C/PD.  The RTC is a small always-on block; the Type-C
-# TCPM driver registers the PMIC port but no USB role switch is connected to
-# MUSB yet, so USB stays peripheral-only.
+# TCPM driver registers the PMIC port and drives the MUSB role switch through
+# the board connector graph added below.
 CONFIG_RTC_CLASS=y
 CONFIG_RTC_DRV_SC27XX=y
 CONFIG_TYPEC=y
@@ -65,6 +66,9 @@ CONFIG_LEDS_SC27XX_BLTC=y
 CONFIG_THERMAL=y
 CONFIG_THERMAL_OF=y
 CONFIG_SPRD_THERMAL=y
+# Board/PA/charger thermistors on the PMIC ADC; the board DTS carries the
+# stock lookup table and the matching thermal zones.
+CONFIG_GENERIC_ADC_THERMAL=y
 
 # CPU DVFS v2: the driver builds the OPP table from the SoC DVFS bins and
 # registers the CPU cooling devices used by the thermal zones.  schedutil is
@@ -110,6 +114,23 @@ CONFIG_KEYBOARD_GPIO=y
 CONFIG_INPUT_EVDEV=y
 CONFIG_INPUT_MISC=y
 CONFIG_INPUT_SC27XX_VIBRA=y
+
+# Audio: UMS9230 DPCM card, VBC DSP backend, PMIC SC2730 analog codec and
+# UMS9230 digital codec.  &sound is enabled in the board DTS with IIS0/IIS1
+# codec links and the stock HP/EAR routing.
+CONFIG_SOUND=y
+CONFIG_SND=y
+CONFIG_SND_SOC=y
+CONFIG_SND_SOC_SPRD=y
+CONFIG_MAILBOX=y
+CONFIG_SPRD_AGDSP=y
+CONFIG_SND_SOC_SPRD_COMMON=y
+CONFIG_SND_SOC_SPRD_MCDT=y
+CONFIG_SND_SOC_SPRD_PLATFORM=y
+CONFIG_SND_SOC_SPRD_UMS9230=y
+CONFIG_SND_SOC_SPRD_VBC_V4_DSP=y
+CONFIG_SND_SOC_SC2730=y
+CONFIG_SND_SOC_UMS9230_DIGITAL=y
 
 # USB 2.0: MUSB controller + UMS9230 HS PHY.  The Type-C connector graph
 # links TCPM to the MUSB role switch, so the controller runs in OTG mode and

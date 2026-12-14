@@ -135,6 +135,11 @@ jobs:
                    CONFIG_PWM CONFIG_PWM_SPRD CONFIG_BACKLIGHT_PWM \
                    CONFIG_INPUT_KEYBOARD CONFIG_KEYBOARD_GPIO \
                    CONFIG_INPUT_EVDEV CONFIG_INPUT_SC27XX_VIBRA \
+                   CONFIG_GENERIC_ADC_THERMAL \
+                   CONFIG_SND CONFIG_SND_SOC CONFIG_SPRD_AGDSP \
+                   CONFIG_SND_SOC_SPRD_UMS9230 \
+                   CONFIG_SND_SOC_SPRD_VBC_V4_DSP \
+                   CONFIG_SND_SOC_SC2730 CONFIG_SND_SOC_UMS9230_DIGITAL \
                    CONFIG_PSTORE_RAM CONFIG_PSTORE_CONSOLE; do
             grep -q "^$s=y" .config || { echo "missing $s"; exit 1; }
           done

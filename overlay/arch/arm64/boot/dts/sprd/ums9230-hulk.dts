@@ -212,6 +212,87 @@
 			wakeup-source;
 		};
 	};
+
+	/*
+	 * Board/PA/charger thermistors on the SC2730 PMIC ADC.  The stock
+	 * board uses channels 1, 2 and 4 with the same lookup table; the
+	 * charger channel is still useful for readout even though no charger
+	 * driver is enabled yet.
+	 */
+	tboard_thermistor: thermal-sensor {
+		compatible = "generic-adc-thermal";
+		#thermal-sensor-cells = <0>;
+		io-channels = <&pmic_adc 1>;
+		io-channel-names = "sensor-channel";
+		temperature-lookup-table = <
+			0xffff64c2 0x46b  0xffff8baf 0x456
+			0xffffb3e8 0x432  0xffffedb9 0x3d7
+			0x0000277e 0x346  0x000060e5 0x28e
+			0x0000af7a 0x19d  0x0000d677 0x13c
+			0x0000fd7f 0x0ee  0x00012484 0x0b2
+			0x00014b93 0x085  0x000172a3 0x064
+			0x000199b0 0x04b  0x0001c0c9 0x039
+			0x0001e7c8 0x02b
+		>;
+	};
+
+	pa_thermistor: pa-sensor {
+		compatible = "generic-adc-thermal";
+		#thermal-sensor-cells = <0>;
+		io-channels = <&pmic_adc 2>;
+		io-channel-names = "sensor-channel";
+		temperature-lookup-table = <
+			0xffff64c2 0x46b  0xffff8baf 0x456
+			0xffffb3e8 0x432  0xffffedb9 0x3d7
+			0x0000277e 0x346  0x000060e5 0x28e
+			0x0000af7a 0x19d  0x0000d677 0x13c
+			0x0000fd7f 0x0ee  0x00012484 0x0b2
+			0x00014b93 0x085  0x000172a3 0x064
+			0x000199b0 0x04b  0x0001c0c9 0x039
+			0x0001e7c8 0x02b
+		>;
+	};
+
+	chg_thermistor: chg-sensor {
+		compatible = "generic-adc-thermal";
+		#thermal-sensor-cells = <0>;
+		io-channels = <&pmic_adc 4>;
+		io-channel-names = "sensor-channel";
+		temperature-lookup-table = <
+			0xffff64c2 0x46b  0xffff8baf 0x456
+			0xffffb3e8 0x432  0xffffedb9 0x3d7
+			0x0000277e 0x346  0x000060e5 0x28e
+			0x0000af7a 0x19d  0x0000d677 0x13c
+			0x0000fd7f 0x0ee  0x00012484 0x0b2
+			0x00014b93 0x085  0x000172a3 0x064
+			0x000199b0 0x04b  0x0001c0c9 0x039
+			0x0001e7c8 0x02b
+		>;
+	};
+};
+
+/*
+ * Add the board-level ADC thermal zones to the SoC's existing thermal-zones
+ * node.  The SoC dtsi has no label on that node, so reference it by path.
+ */
+&{/thermal-zones} {
+	board-thermal {
+		polling-delay-passive = <0>;
+		polling-delay = <0>;
+		thermal-sensors = <&tboard_thermistor>;
+	};
+
+	pa-thermal {
+		polling-delay-passive = <0>;
+		polling-delay = <0>;
+		thermal-sensors = <&pa_thermistor>;
+	};
+
+	chg-thermal {
+		polling-delay-passive = <0>;
+		polling-delay = <0>;
+		thermal-sensors = <&chg_thermistor>;
+	};
 };
 
 /*
@@ -360,5 +441,54 @@
 };
 
 &pwm {
+	status = "okay";
+};
+
+/*
+ * Audio.  The UMS9230 card is a DPCM card; IIS0/IIS1 are the two codec
+ * backends used by the fork and the PMIC codec is the analog endpoint.
+ * The C51 stock card routes both the headphone and the speaker from the
+ * PMIC HP outputs, and the earpiece from EAR_OUT; there is no separate
+ * speaker-amplifier GPIO in the dumped stock board DTS.
+ */
+&sound {
+	model = "rmx3830";
+	widgets =
+		"Headphone", "Headphones",
+		"Speaker", "Speaker",
+		"Earpiece", "Earpiece";
+	audio-routing =
+		"Headphones", "HPL_OUT",
+		"Headphones", "HPR_OUT",
+		"Speaker", "HPL_OUT",
+		"Speaker", "HPR_OUT",
+		"Earpiece", "EAR_OUT";
+
+	status = "okay";
+
+	iis0-dai-link {
+		link-name = "IIS0";
+		dai-format = "i2s";
+		frame-inversion;
+		sprd,fixed-fmt = <24>;
+
+		codec {
+			sound-dai = <&dig_codec 0>, <&sc2730_codec 0>;
+		};
+	};
+
+	iis1-dai-link {
+		link-name = "IIS1";
+		dai-format = "i2s";
+		frame-inversion;
+		sprd,fixed-fmt = <24>;
+
+		codec {
+			sound-dai = <&dig_codec 1>, <&sc2730_codec 1>;
+		};
+	};
+};
+
+&sc2730_codec {
 	status = "okay";
 };
