@@ -124,6 +124,20 @@ touched.
   112, avdd 130, CSI PHY 3).  The fork has many generic I2C sensor drivers but
   no Unisoc DCAM/ISP/CPP platform driver.
 
+### Follow-up
+
+- Pushed `rmx3830/re-wcn` at `9ada84c`; CI `49662837467` is green.
+- Fixed the integrated-node resource names: `merlion-chip-en-gpios` /
+  `merlion-rst-gpios` and `vddwcn` / `vddwifipa` / `dcxo1v8` are now accepted
+  alongside the SDIO-era `enable` / `reset` / `avdd12` / `avdd33` names.
+  Without this the driver would never bind the C51 node because it required
+  `enable-gpios` and `reset-gpios`.
+- Finished the integrated WCN stage-1 WIP already in the tree: the DT RAM
+  window is mapped, the `sprd,ctrl-*` tables are parsed and walked, and
+  `wcnmodem.bin` upload is gated behind `upload_firmware=0`.  Upload does not
+  start the Cortex-M core and SIPC is still not connected.
+- Fixed the `layout` command's all-zero-image formatting edge case.
+
 ### Limits / WIP
 
 - Sensor model names are still unknown; the live DT uses generic

@@ -196,8 +196,11 @@ def cmd_layout(args) -> int:
     print(f"file  : {args.file}")
     print(f"size  : {len(data)} (0x{len(data):x})")
     print(f"base  : 0x{base:08x}")
-    print(f"last nonzero: 0x{last_nonzero:08x} "
-          f"(virt 0x{base + max(0, last_nonzero):08x})")
+    if last_nonzero < 0:
+        print("last nonzero: none (all-zero image)")
+    else:
+        print(f"last nonzero: 0x{last_nonzero:08x} "
+              f"(virt 0x{base + last_nonzero:08x})")
 
     zero_runs: list[tuple[int, int]] = []
     run_start = None

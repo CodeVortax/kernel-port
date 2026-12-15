@@ -206,6 +206,42 @@ static int unisoc_wcn_get_gpio(struct device *dev, const char *id,
 	return 0;
 }
 
+static int unisoc_wcn_get_regulator_any(struct device *dev,
+					const char *const *ids, size_t count,
+					struct regulator **out)
+{
+	size_t i;
+	int ret;
+
+	*out = NULL;
+	for (i = 0; i < count; i++) {
+		ret = unisoc_wcn_get_regulator(dev, ids[i], out);
+		if (ret)
+			return ret;
+		if (*out)
+			return 0;
+	}
+	return 0;
+}
+
+static int unisoc_wcn_get_gpio_any(struct device *dev, const char *const *ids,
+				   size_t count, enum gpiod_flags flags,
+				   struct gpio_desc **out)
+{
+	size_t i;
+	int ret;
+
+	*out = NULL;
+	for (i = 0; i < count; i++) {
+		ret = unisoc_wcn_get_gpio(dev, ids[i], flags, out);
+		if (ret)
+			return ret;
+		if (*out)
+			return 0;
+	}
+	return 0;
+}
+
 static void unisoc_wcn_parse_bound(struct device_node *np, const char *name,
 				   struct unisoc_wcn_pmic_bound *bound)
 {
@@ -621,8 +657,8 @@ static int unisoc_wcn_map_window(struct unisoc_wcn *wcn)
 
 	ret = of_address_to_resource(dev->of_node, 0, &res);
 	if (ret)
-		return dev_err_probe(dev, ret,
-				     "no WCN RAM window in the DT reg property\n");
+		return dev_err_probe(
+			dev, ret, "no WCN RAM window in the DT reg property\n");
 
 	if (!resource_size(&res))
 		return dev_err_probe(dev, -EINVAL, "empty WCN RAM window\n");
@@ -632,48 +668,49 @@ static int unisoc_wcn_map_window(struct unisoc_wcn *wcn)
 
 	wcn->wcn_ram = devm_ioremap(dev, wcn->wcn_ram_base, wcn->wcn_ram_size);
 	if (!wcn->wcn_ram)
-		return dev_err_probe(dev, -ENOMEM,
-				     "cannot map the WCN RAM window %pa+%pa\n",
-				     &wcn->wcn_ram_base, &wcn->wcn_ram_size);
+		return dev_err_probe(
+			dev, -ENOMEM,
+			"cannot map the WCN RAM window at 0x%llx size 0x%llx\n",
+			(u64)wcn->wcn_ram_base, (u64)wcn->wcn_ram_size);
 
-	dev_info(dev, "WCN RAM window %pa size 0x%pa mapped\n",
-		 &wcn->wcn_ram_base, &wcn->wcn_ram_size);
+	dev_info(dev, "WCN RAM window at 0x%llx size 0x%llx mapped\n",
+		 (u64)wcn->wcn_ram_base, (u64)wcn->wcn_ram_size);
 	return 0;
 }
 
 static int unisoc_wcn_parse_ctrl(struct unisoc_wcn *wcn)
 {
 	static const char *const names[] = {
-		"sprd,ctrl-reg",      "sprd,ctrl-mask",
-		"sprd,ctrl-value",    "sprd,ctrl-rw-offset",
-		"sprd,ctrl-us-delay", "sprd,ctrl-type",
+		"sprd,ctrl-reg",       "sprd,ctrl-mask",     "sprd,ctrl-value",
+		"sprd,ctrl-rw-offset", "sprd,ctrl-us-delay", "sprd,ctrl-type",
 	};
-	const u32 *table[ARRAY_SIZE(names)];
 	struct device *dev = wcn->dev;
-	int num = 0;
+	int num;
 	size_t i;
 
-	for (i = 0; i < ARRAY_SIZE(names); i++) {
-		table[i] = of_get_property(dev->of_node, names[i], NULL);
-		if (!table[i])
-			return dev_err_probe(dev, -EINVAL, "missing %s\n",
-					     names[i]);
-	}
-
 	/*
-	 * All six arrays are the same length; sprd,ctrl-type has no delay, and
-	 * the vendor driver indexes sprd,ctrl-us-delay in lockstep with
-	 * sprd,ctrl-reg, so we require them to agree.
+	 * Every table is indexed by the same step number, so a short or long
+	 * property would silently misalign the replay. Check them all.
 	 */
 	num = of_property_count_u32_elems(dev->of_node, names[0]);
 	if (num <= 0 || num > UNISOC_WCN_CTRL_MAX)
 		return dev_err_probe(dev, -EINVAL,
-				     "sprd,ctrl-reg has %d entries, expected 1..%d\n",
-				     num, UNISOC_WCN_CTRL_MAX);
+				     "%s has %d entries, expected 1..%d\n",
+				     names[0], num, UNISOC_WCN_CTRL_MAX);
+
+	for (i = 1; i < ARRAY_SIZE(names); i++) {
+		int n = of_property_count_u32_elems(dev->of_node, names[i]);
+
+		if (n != num)
+			return dev_err_probe(
+				dev, -EINVAL,
+				"%s has %d entries but %s has %d\n", names[i],
+				n, names[0], num);
+	}
 
 	wcn->ctrl_num = num;
-	of_property_read_u32_array(dev->of_node, "sprd,ctrl-reg",
-				   wcn->ctrl_reg, num);
+	of_property_read_u32_array(dev->of_node, "sprd,ctrl-reg", wcn->ctrl_reg,
+				   num);
 	of_property_read_u32_array(dev->of_node, "sprd,ctrl-mask",
 				   wcn->ctrl_mask, num);
 	of_property_read_u32_array(dev->of_node, "sprd,ctrl-value",
@@ -690,23 +727,26 @@ static int unisoc_wcn_parse_ctrl(struct unisoc_wcn *wcn)
 }
 
 /*
- * Replay the control table.  Each entry is (register, mask, value,
- * read/write offset) applied through one of the syscons the node names.
- * sprd,ctrl-type selects which syscon and whether the write is a masked
- * read-modify-write; we log the type rather than guess at semantics, and do
- * the plain masked write for the types we understand.
+ * Walk the control table.  Each entry is (register, mask, value, read/write
+ * offset); sprd,ctrl-type selects which of the node's syscons the step is
+ * meant for.
  *
- * This is intentionally conservative: an unknown type is logged and skipped
- * instead of writing something the board did not ask for.
+ * Nothing is written yet, on purpose: the fork's DTS does not describe any of
+ * the six syscons (aon_apb, pmu_apb, wcncp_aon_apb, wcncp_aon_ahb, pub_apb,
+ * wcncp_btwf_ahb), so there is no valid regmap to write through and guessing
+ * one would poke an unrelated register.  Until those nodes exist this walks
+ * the table, honours the documented settling delays and logs every step, so a
+ * boot report shows exactly what the sequence would do.
  */
-static void unisoc_wcn_apply_ctrl(struct unisoc_wcn *wcn)
+static void unisoc_wcn_walk_ctrl(struct unisoc_wcn *wcn)
 {
 	struct device *dev = wcn->dev;
 	int i;
 
 	for (i = 0; i < wcn->ctrl_num; i++) {
-		dev_dbg(dev,
-			"ctrl[%d] reg=0x%x mask=0x%x val=0x%x off=0x%x type=%u delay=%u\n",
+		dev_info(
+			dev,
+			"ctrl[%d] reg=0x%x mask=0x%x val=0x%x off=0x%x type=%u delay=%uus (not written)\n",
 			i, wcn->ctrl_reg[i], wcn->ctrl_mask[i],
 			wcn->ctrl_value[i], wcn->ctrl_rw_offset[i],
 			wcn->ctrl_type[i], wcn->ctrl_us_delay[i]);
@@ -716,8 +756,10 @@ static void unisoc_wcn_apply_ctrl(struct unisoc_wcn *wcn)
 				     wcn->ctrl_us_delay[i] + 100);
 	}
 
-	dev_info(dev, "WCN control table replayed (%d steps, types logged)\n",
-		 wcn->ctrl_num);
+	dev_info(
+		dev,
+		"WCN control table walked (%d steps, no writes: syscons not described)\n",
+		wcn->ctrl_num);
 }
 
 /*
@@ -739,8 +781,8 @@ static int unisoc_wcn_upload(struct unisoc_wcn *wcn,
 		return dev_err_probe(dev, ret, "cannot load %s\n", name);
 
 	if (fw->size > wcn->wcn_ram_size) {
-		dev_err(dev, "%s is %zu bytes, window is 0x%pa\n",
-			name, fw->size, &wcn->wcn_ram_size);
+		dev_err(dev, "%s is %zu bytes, window is 0x%llx\n", name,
+			fw->size, (u64)wcn->wcn_ram_size);
 		ret = -EFBIG;
 		goto out;
 	}
@@ -752,8 +794,8 @@ static int unisoc_wcn_upload(struct unisoc_wcn *wcn,
 	memcpy_toio(wcn->wcn_ram, fw->data, fw->size);
 	wmb();
 
-	dev_info(dev, "uploaded %s (%zu bytes) to %pa\n", name, fw->size,
-		 &wcn->wcn_ram_base);
+	dev_info(dev, "uploaded %s (%zu bytes) to 0x%llx\n", name, fw->size,
+		 (u64)wcn->wcn_ram_base);
 
 	/* Read a word back so a dead window is obvious in dmesg. */
 	dev_info(dev, "window[0] after upload = 0x%08x (image 0x%08x)\n",
@@ -779,18 +821,56 @@ static int unisoc_wcn_probe(struct platform_device *pdev)
 	mutex_init(&wcn->lock);
 	platform_set_drvdata(pdev, wcn);
 
-	ret = unisoc_wcn_get_regulator(dev, "dcxo18", &wcn->dcxo18);
-	if (ret)
-		return dev_err_probe(dev, ret, "failed to get dcxo18 supply\n");
-	ret = unisoc_wcn_get_regulator(dev, "dvdd12", &wcn->dvdd12);
-	if (ret)
-		return dev_err_probe(dev, ret, "failed to get dvdd12 supply\n");
-	ret = unisoc_wcn_get_regulator(dev, "avdd12", &wcn->avdd12);
-	if (ret)
-		return dev_err_probe(dev, ret, "failed to get avdd12 supply\n");
-	ret = unisoc_wcn_get_regulator(dev, "avdd33", &wcn->avdd33);
-	if (ret)
-		return dev_err_probe(dev, ret, "failed to get avdd33 supply\n");
+	/*
+	 * The integrated Marlin node uses the merlion/vddwcn property names,
+	 * while the older SDIO description uses enable/reset/avdd12/avdd33.
+	 * Accept both so the driver can describe either board variant.
+	 */
+	{
+		static const char *const dcxo_ids[] = { "dcxo18", "dcxo1v8" };
+		static const char *const dvdd_ids[] = { "dvdd12" };
+		static const char *const avdd12_ids[] = { "avdd12", "vddwcn" };
+		static const char *const avdd33_ids[] = { "avdd33",
+							  "vddwifipa" };
+		static const char *const enable_ids[] = { "merlion-chip-en",
+							  "enable" };
+		static const char *const reset_ids[] = { "merlion-rst",
+							 "reset" };
+
+		ret = unisoc_wcn_get_regulator_any(
+			dev, dcxo_ids, ARRAY_SIZE(dcxo_ids), &wcn->dcxo18);
+		if (ret)
+			return dev_err_probe(dev, ret,
+					     "failed to get DCXO supply\n");
+		ret = unisoc_wcn_get_regulator_any(
+			dev, dvdd_ids, ARRAY_SIZE(dvdd_ids), &wcn->dvdd12);
+		if (ret)
+			return dev_err_probe(dev, ret,
+					     "failed to get DVDD supply\n");
+		ret = unisoc_wcn_get_regulator_any(
+			dev, avdd12_ids, ARRAY_SIZE(avdd12_ids), &wcn->avdd12);
+		if (ret)
+			return dev_err_probe(dev, ret,
+					     "failed to get 1.2 V supply\n");
+		ret = unisoc_wcn_get_regulator_any(
+			dev, avdd33_ids, ARRAY_SIZE(avdd33_ids), &wcn->avdd33);
+		if (ret)
+			return dev_err_probe(dev, ret,
+					     "failed to get 3.3 V supply\n");
+
+		ret = unisoc_wcn_get_gpio_any(dev, enable_ids,
+					      ARRAY_SIZE(enable_ids),
+					      GPIOD_OUT_LOW, &wcn->gpio_enable);
+		if (ret)
+			return dev_err_probe(
+				dev, ret, "failed to get chip-enable GPIO\n");
+		ret = unisoc_wcn_get_gpio_any(dev, reset_ids,
+					      ARRAY_SIZE(reset_ids),
+					      GPIOD_OUT_LOW, &wcn->gpio_reset);
+		if (ret)
+			return dev_err_probe(dev, ret,
+					     "failed to get reset GPIO\n");
+	}
 
 	ret = unisoc_wcn_get_clock(dev, "clk_32k", &wcn->clk_32k);
 	if (ret)
@@ -802,14 +882,6 @@ static int unisoc_wcn_probe(struct platform_device *pdev)
 	if (ret)
 		return dev_err_probe(dev, ret, "failed to get enable clock\n");
 
-	ret = unisoc_wcn_get_gpio(dev, "enable", GPIOD_OUT_LOW,
-				  &wcn->gpio_enable);
-	if (ret)
-		return dev_err_probe(dev, ret, "failed to get enable GPIO\n");
-	ret = unisoc_wcn_get_gpio(dev, "reset", GPIOD_OUT_LOW,
-				  &wcn->gpio_reset);
-	if (ret)
-		return dev_err_probe(dev, ret, "failed to get reset GPIO\n");
 	ret = unisoc_wcn_get_gpio(dev, "m2-wakeup-ap", GPIOD_IN,
 				  &wcn->gpio_wakeup_ap);
 	if (ret)
@@ -890,7 +962,7 @@ static int unisoc_wcn_probe(struct platform_device *pdev)
 		if (ret)
 			dev_err(dev, "auto power-on failed: %d\n", ret);
 		else
-			unisoc_wcn_apply_ctrl(wcn);
+			unisoc_wcn_walk_ctrl(wcn);
 
 		if (!ret && upload_firmware) {
 			ret = unisoc_wcn_upload(wcn, &wcn->wcn_image,
@@ -934,5 +1006,5 @@ module_platform_driver(unisoc_wcn_driver);
 MODULE_FIRMWARE("wcnmodem.bin");
 MODULE_FIRMWARE("gnssmodem.bin");
 MODULE_DESCRIPTION(
-	"Unisoc Marlin3 Lite WCN/GNSS stage-1 boot and firmware validation");
+	"Unisoc integrated Marlin WCN/GNSS stage-1 boot and firmware upload");
 MODULE_LICENSE("GPL");
