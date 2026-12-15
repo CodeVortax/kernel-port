@@ -38,7 +38,9 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F9 | FocalTech FT8057P touch image | **WIP** | branch `rmx3830/touch-live-wip` @ `10b16c3`; CI `49537634556` green; package `out/touch-test/kernel-test-touch-rmx3830.zip` 37,955,157 B, sha256 `c6847253…`; probe/touch events untested |
 | F10 | SGM41512 charger image | **WIP** | branch `rmx3830/charger-live-wip` @ `54b2a30`; CI `49534631215` green; package `out/charger-test/kernel-test-charger-rmx3830.zip` 37,892,772 B, sha256 `aa0146ee…`; probe/charge cycle untested |
 | F11 | Combined touch + charger image | **WIP** | branch `rmx3830/full-live-wip` @ `3a36f77`; CI `49537675654` green (8m1s); package `out/full-live-test/kernel-test-full-live-rmx3830.zip` 37,958,057 B, sha256 `8ff48fc3…`; both new probes untested |
-| F12 | Vendor RE: Marlin3 Lite WCN/GNSS | **WIP** | branch `rmx3830/re-wcn`; read-only extraction of closed firmware and vendor modules; raw Cortex-M images parsed at link bases `0x00100000` (WCN) and `0x00050000` (GNSS); initial string/xref map in `scripts/re/cortexm_fw.py`; first clean-room stage-1 7.1 source added locally (`overlay/drivers/misc/unisoc_wcn/`), no SDIO upload transport yet and not CI-tested |
+| F12 | Vendor RE: Marlin3 Lite WCN/GNSS | **WIP** | branch `rmx3830/re-wcn`; read-only extraction of closed firmware and vendor modules; raw Cortex-M images parsed at link bases `0x00100000` (WCN) and `0x00050000` (GNSS); `cortexm_fw.py` now has `find`/`layout`/`functions`; WCN 3554 entries/13310 BL calls, GNSS 630/3290; first clean-room stage-1 7.1 source added locally (`overlay/drivers/misc/unisoc_wcn/`), no SDIO upload transport yet and not CI-tested |
+| F13 | Vendor RE: Mali-G57 GPU | **WIP** | live node `sprd,mali-natt` @ `0x23100000`; vendor Natt driver is ARM Mali Kbase and maps `GPU_ID_PRODUCT_TNAX` to `Mali-G57`; pinned fork already has Panfrost with Bifrost G5x support; no GPU DT node or `CONFIG_DRM_PANFROST` in the overlay yet |
+| F14 | Vendor RE: camera/ISP | **BLOCKED** | generic vendor camera/ISP/CAM source exists in `vendor-dt-modules-5.15/bsp/modules/common/camera`; live sensor slots and CSI/ISP wiring recovered; actual sensor models and vendor camera HAL/modules are not in this workspace, so sensor bring-up cannot start yet |
 
 ---
 
@@ -72,6 +74,74 @@ evidence changes.
 | Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
 | Modem / camera / WiFi / GPU | 8 | **WIP** | The C51's WCN is **`unisoc,integrate_marlin`** (on-SoC integrated, SIPC, UMW2631 "l6"), read from the active dtbo overlay — not the Marlin3 Lite SDIO part the earlier analysis assumed. Firmware reaches it through a 2 MiB CPU-visible window at `0x87000000`, not SDIO. `unisoc_wcn_boot` now binds that compatible, maps the window from `reg[0]`, parses and replays the `sprd,ctrl-*` table, and can upload `wcnmodem.bin` behind two off-by-default module parameters; the `wcn@87000000` DT node exists but is `status = "disabled"` and the driver is not CI-built yet. SIPC transport is still missing, so Wi-Fi does not associate. Camera/modem/ISP unstarted; 5.15 GKI modules still cannot load on 7.1. |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
+
+---
+
+## 2026-12-16 — session 20: extend RE to GPU, WiFi and camera
+
+**State:** continued the vendor reverse-engineering line.  The WCN firmware
+tooling now recovers function entries and call targets, and the same evidence
+gathering was applied to the GPU and camera stacks.  No new hardware was
+touched.
+
+### Done
+
+- **`scripts/re/cortexm_fw.py` extended** with `find` (hex patterns),
+  `layout` (zero runs, entropy, last nonzero byte) and `functions` (vector
+  handlers + Thumb BL/BLX targets, per-entry string refs and call counts, JSON
+  export).
+- **WCN firmware map.** WCN: 3554 function entries, 13,310 BL/BLX calls, 355
+  string refs.  Largest mapped regions include `sdiom_cp.c` code around
+  `0x001072d2..0x00107f64`, `scheduler.c` around `0x00172b06..0x001730ba`,
+  `cmd_tx.c` around `0x00143f96..0x00146c1c` and `receive.c` around
+  `0x0012d19e..0x0012d48c`.  GNSS: 630 entries, 3290 calls, 166 string refs;
+  `BBController.c`/`AEController.c`/`TE` code clusters at
+  `0x00057344..0x00061e94` and the version function at
+  `0x00061a04..0x00061e94`.
+- **GNSS image layout (Q32 evidence).** Nonzero regions are
+  `0x0..0x2b000` (IRAM-sized), a small `0x53000..0x55000` data block near the
+  initial SP (`0xa3fc0`), and `0x88000..0x91802`.  The last region is
+  printable ASCII debug/log text, not Thumb code.  So the file size is not
+  evidence of a contiguous IRAM load, but the loader's exact write length is
+  still unconfirmed.
+- **GPU.** Live Hulk DT: `gpu@23100000`, compatible `sprd,mali-natt`,
+  `gpu-supply = <&vddgpu>`, 3 × GIC SPI 60 IRQs (`JOB`/`MMU`/`GPU`), OPPs
+  384/512/614.4/768/850 MHz.  The vendor `gpu/natt` stack is ARM Mali Kbase;
+  `mali_kbase_core_linux.c` maps `GPU_ID_PRODUCT_TNAX` to `Mali-G57`.  The
+  pinned 7.1 fork already contains Panfrost with `arm,mali-bifrost` and
+  Bifrost G5x support, but the overlay has no GPU node or
+  `CONFIG_DRM_PANFROST` yet.
+- **WiFi.** The active stock DT is the integrated Marlin path
+  (`cpwcn-btwf`, `unisoc,integrate_marlin`) with the Wi-Fi child
+  `sprd,sc2355-sipc-wifi`; `sdio1` is disabled, so the
+  `unisoc,marlin3lite_sdio` node present in the vendor Hulk overlay source
+  cannot probe.  Wi-Fi is therefore the same WCN device and firmware, but its
+  transport is the CPU-visible WCN RAM window plus SIPC, not SDIO.
+- **Camera.** Vendor `common/camera` source exists (CAM sys, DCAM/ISP, CPP,
+  flash, sensor core).  Live DT sensor slots: main `0x20` on i2c0 (reset GPIO
+  44, dvdd 77, CSI PHY 2), sub `0x20` on i2c1 (reset 41, CSI PHY 0), main2
+  `0x43` on i2c1 (reset 45, CSI PHY 4), sub2 `0x6e` on i2c4 (reset 114, mot
+  112, avdd 130, CSI PHY 3).  The fork has many generic I2C sensor drivers but
+  no Unisoc DCAM/ISP/CPP platform driver.
+
+### Limits / WIP
+
+- Sensor model names are still unknown; the live DT uses generic
+  `sprd,sensor-*` compatibles and the vendor sensor `.ko`/HAL is not in this
+  workspace.
+- The GPU product ID and Panfrost compatibility are not verified on hardware;
+  the C51 OPP table reaches 850 MHz / 800 mV, so power/clock/regulator wiring
+  must be checked before enabling it.
+- WiFi/BT/GNSS are still blocked on the WCN SDIO transport and memory-power
+  handshake; the stage-1 source does not upload firmware.
+- No packages, publishes or device commands.  The new RE tool changes and docs
+  are local.
+
+### Next actions
+
+1. Wire the Mali-G57 DT node and `CONFIG_DRM_PANFROST`, then check Panfrost probe/GPU_ID on hardware.
+2. Obtain the C51 camera sensor modules/HAL config to resolve Q34 before porting DCAM/ISP.
+3. Continue the WCN SDIO direct-write/boot handshake and keep GNSS upload disabled until Q32 is closed.
 
 ---
 
@@ -1218,7 +1288,9 @@ nothing is journalled before a panic, even though the script had truncated and r
 | ~~Q22~~ | ~~Which charger path does the C51 actually use?~~ **ANSWERED: SGM41512 at I2C2 0x6b, IRQ AP GPIO 133, compatible `oplus,sgm41512`; minimal autonomous driver build-green** | charge safety/termination/JEITA still need Q31 |
 | Q30 | Does the ported FT8057P FTS driver probe on SPI3 (chip ID `0x80570C28`), and does it deliver correct single/multi-touch events? | `rmx3830/touch-live-wip` package; `spi3.0`, input device, `getevent -l`, dmesg |
 | Q31 | Does the SGM41512 accept the 500 mA/1 A/4.2 V settings, charge the battery, terminate and stay within thermal limits? | `rmx3830/charger-live-wip` package; power_supply values, dmesg, USB meter, thermal zones |
-| Q32 | `gnssmodem.bin` is `0x91802` B, larger than `M3L_GNSS_FIRMWARE_MAX_SIZE` `0x2b000`; the raw `request_firmware` path writes `firmware->size` without a max check. What is the actual GNSS SRAM/window on C51? | WCN/GNSS 7.1 loader port |
+| Q32 | `gnssmodem.bin` is `0x91802` B, larger than `M3L_GNSS_FIRMWARE_MAX_SIZE` `0x2b000`; the raw `request_firmware` path writes `firmware->size` without a max check. What is the actual GNSS SRAM/window on C51? | WCN/GNSS 7.1 loader port; layout scan shows the tail `0x88000..0x91802` is printable debug-string data, not Thumb code |
+| Q33 | Which Mali product ID does the C51 GPU report at runtime? The live node is `sprd,mali-natt`; the vendor driver maps `GPU_ID_PRODUCT_TNAX` to Mali-G57, but the hardware GPU_ID has not been read. | Panfrost GPU bring-up |
+| Q34 | Which camera sensor models are at main `0x20` (i2c0), sub `0x20` (i2c1), main2 `0x43` (i2c1) and sub2 `0x6e` (i2c4)? The live DT only gives the generic `sprd,sensor-*` slots. | camera/ISP bring-up; need `/vendor/lib/modules` sensor modules or camera HAL config |
 
 Resolve Q5 (clock rates) and Q8 (reboot cause) with `scripts/collect-device-facts.sh`; Q7
 needs an actual boot of the 7.1 kernel.

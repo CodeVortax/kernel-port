@@ -718,6 +718,20 @@ control charging.
   proprietary and are not redistributed.  The first clean-room stage-1 7.1
   source is `overlay/drivers/misc/unisoc_wcn/unisoc_wcn_boot.c`, also
   GPL-2.0-only; it validates the raw vector images but does not upload them.
+- **Firmware layout (2026-12-16).** WCN is `0xe73b0` B with the last nonzero
+  byte at `0xe6c33`; its largest all-zero runs are `0xf000..0x1d000`,
+  `0x84000..0x9e000` and `0xcc000..0xdc000`.  GNSS is `0x91802` B with
+  nonzero regions `0x0..0x2b000`, `0x53000..0x55000` and
+  `0x88000..0x91802`; the last region is printable ASCII debug/log text, not
+  Thumb code.  The GNSS loader's exact write length is therefore still
+  unresolved even though the file's IRAM-sized front section is clear.
+- **Function map (2026-12-16).** `scripts/re/cortexm_fw.py functions`
+  discovers vector handlers plus Thumb BL/BLX targets.  WCN: 3554 entries,
+  13,310 calls and 355 string refs; GNSS: 630 entries, 3290 calls and 166
+  string refs.  Source-file string clusters give approximate code ranges,
+  e.g. WCN `sdiom_cp.c` around `0x1072d2..0x107f64`, `scheduler.c` around
+  `0x172b06..0x1730ba`; GNSS `BBController.c` around `0x59804..0x5bc54`.
+  These ranges are entry-to-next-entry estimates, not exact function sizes.
 - **Initial string/xref map.** `python3 scripts/re/cortexm_fw.py xrefs ...`
   recovered 136 unique printable strings / 355 candidate LDR-literal refs in
   `wcnmodem.bin`, including `sdiom_cp.c`, `scheduler.c`, `vdev_txrx.c`,
@@ -764,6 +778,50 @@ control charging.
   = AP GPIO 0xad (173). Supplies: `vddwcn` (LDO_VDDWCN), `dcxo1v8` (vddsim2),
   `vddwifipa`. Wi-Fi then binds over SIPC via the child node
   `sprd,sc2355-sipc-wifi` at `0x87380000` (2.5 MiB).
+
+### GPU (vendor Mali-Natt)
+
+- **Live Hulk node.** `gpu@23100000`, compatible `sprd,mali-natt`,
+  `reg = <0 0x23100000 0 0x100000>`, `gpu-supply = <&vddgpu>`, three
+  interrupts all `<GIC_SPI 60 IRQ_TYPE_LEVEL_HIGH>` named `JOB`, `MMU`,
+  `GPU`, `system-coherency = <31>`, `#cooling-cells = <2>`.
+- **Live OPP table.** `384000 700000`, `512000 750000`, `614400 750000`,
+  `768000 800000`, `850000 800000` (kHz/uV), matching the vendor
+  `gpu-natt.dtsi` platform data.
+- **Vendor driver identity.** `vendor-dt-modules-5.15/bsp/modules/kernel5.15/gpu/natt`
+  is ARM Mali Kbase; `mali_kbase_core_linux.c` maps `GPU_ID_PRODUCT_TNAX` to
+  the string `Mali-G57`.  This is a driver table, not a read of the C51's
+  `GPU_ID` register; the actual product ID is still unverified (Q33).
+- **7.1 side.** The pinned fork already has `drivers/gpu/drm/panfrost` with
+  `arm,mali-bifrost` OF matching and Kconfig help for Bifrost `G5x`.  The
+  overlay currently has no GPU DT node and does not enable
+  `CONFIG_DRM_PANFROST`.
+
+### Camera / ISP
+
+- **Live sensor slots.** Main `sensor-main@20` on i2c0 (`0x200d0000`):
+  reset AP GPIO 44, `dvdd-gpios` 77, `sprd,phyid = 2`, supplies
+  `vddcamio`/`vddcama0`/`vddcamd0`/`vddcammot`.  Sub `sensor-sub@20` on i2c1
+  (`0x200e0000`): reset 41, `phyid = 0`.  Main2 `sensor-main2@43` on i2c1:
+  reset 45, `phyid = 4`, `vddldo1` at 2.8 V.  Sub2 `sensor-sub2@6e` on i2c4
+  (`0x20220000`): reset 114, motor 112, `avdd-gpios` 130, `phyid = 3`.
+- **Same slots in the Hulk overlay.** `ums9230-hulk-overlay.dts` places main
+  on i2c0/CSI0, sub and main2 on i2c1/CSI1, and sub2 on i2c4/CSI2, using the
+  generic `sprd,sensor-main`, `sprd,sensor-sub`, `sprd,sensor-main2` and
+  `sprd,sensor-sub2` compatibles.  It does not name the sensor models.
+- **Camera pipeline.** Live DT has `isp@3a000000` (`sprd,isp`, two IRQs,
+  0x100000 register window), `dcam@3e000000` (`sprd,qogirl6-cam`, three
+  DCAM channels), `cpp@38000000`, the `mm_domain` power domain, CSI PHY
+  nodes 0/1/2 and IOMMUs.  The vendor generic stack source is in
+  `vendor-dt-modules-5.15/bsp/modules/common/camera` (CAM sys, DCAM/ISP
+  core, CPP, flash, sensor core).  The pinned fork has many generic I2C
+  sensor drivers but no Unisoc DCAM/ISP/CPP platform driver.
+- **Flash.** Live PWM flash node is `sprd,flash-pwm-sgm3785` with
+  `flash-en-gpios = <&ap_gpio 139 0>`; the Hulk overlay confirms the SGM3785
+  flash IC on PWM channel 0.
+- **Unresolved sensor identity (Q34).** I2C addresses alone (0x20/0x20/0x43/0x6e)
+  are shared by many sensors; without the vendor sensor modules or camera HAL
+  configuration the actual models cannot be verified.
 
 ## Toolchain reality in this workspace
 
