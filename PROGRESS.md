@@ -35,9 +35,9 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F6 | PMIC extras + CPU DVFS/LEDs | **WIP** | branch `rmx3830/pmic-extras` @ `1ae5810`; CI `49179821573` green (7m25s); package 37,621,695 B, sha256 `a0e9269a…`; untested |
 | F7 | Full panel + PMIC + input image | **WIP** | branch `rmx3830/full-wip` @ `877b5cc`; CI `49183743863` green (7m49s); package 37,699,122 B, sha256 `b3fdf8d8…`; panel/backlight/keys/USB role untested |
 | F8 | Audio + PMIC ADC thermal image | **WIP** | branch `rmx3830/audio-thermal-wip` @ `f01487f`; CI `49235239282` green (9m50s); package 37,858,130 B, sha256 `fe17975b…`; audio/thermals untested |
-| F9 | FocalTech FT8057P touch image | **WIP** | branch `rmx3830/touch-live-wip` @ `f6b4829`; CI `49534663828` green; package `out/touch-test/kernel-test-touch-rmx3830.zip` 37,955,395 B, sha256 `80acb5a4…`; probe/touch events untested |
+| F9 | FocalTech FT8057P touch image | **WIP** | branch `rmx3830/touch-live-wip` @ `10b16c3`; CI `49537634556` green; package `out/touch-test/kernel-test-touch-rmx3830.zip` 37,955,157 B, sha256 `c6847253…`; probe/touch events untested |
 | F10 | SGM41512 charger image | **WIP** | branch `rmx3830/charger-live-wip` @ `54b2a30`; CI `49534631215` green; package `out/charger-test/kernel-test-charger-rmx3830.zip` 37,892,772 B, sha256 `aa0146ee…`; probe/charge cycle untested |
-| F11 | Combined touch + charger image | **WIP** | branch `rmx3830/full-live-wip` @ `8bbbb37`; CI `49534598345` green (8m1s); package `out/full-live-test/kernel-test-full-live-rmx3830.zip` 37,957,793 B, sha256 `b6b52898…`; both new probes untested |
+| F11 | Combined touch + charger image | **WIP** | branch `rmx3830/full-live-wip` @ `3a36f77`; CI `49537675654` green (8m1s); package `out/full-live-test/kernel-test-full-live-rmx3830.zip` 37,958,057 B, sha256 `8ff48fc3…`; both new probes untested |
 
 ---
 
@@ -67,7 +67,7 @@ evidence changes.
 | USB | 55 | **WIP** | MUSB + UMS9230 HS PHY, `vddusb33` always-on; `full-wip` adds `dr_mode = "otg"`, MUSB role switch, TCPM connector graph and `USB_ROLE_SWITCH`; CI `49183743863` green; no VBUS boost; enumeration/role untested |
 | Display (DPU/DSI) | 70 | **WIP** | FT8057P-S panel driver patch, DPU/DSI board wiring and simpledrm-off console on `full-wip`; panel + PWM backlight compile and are in the CI DTB; CI `49183743863` green; panel/backlight untested |
 | Input (keys/vibrator) | 55 | **WIP** | `gpio-keys` uses the stock HULK mapping (power PMIC EIC1, vol-up EIC4, vol-down AP GPIO124); `sc27xx-vibra` enabled; both compile; no key event or vibration observed |
-| Touch | 35 | **WIP** | live FT8057P on SPI3 (SPI3 controller now enabled), IRQ AP GPIO 144, reset AP GPIO 146 (AP GPIO/pinctrl now enabled); vendor FTS driver ported and build-green on `rmx3830/touch-live-wip`; probe/touch events untested; legacy GPIO shim assumes AP base 0 |
+| Touch | 35 | **WIP** | live FT8057P on SPI3 (SPI3 controller now enabled), IRQ AP GPIO 144, reset AP GPIO 146 (AP GPIO/pinctrl now enabled); vendor FTS driver ported and build-green on `rmx3830/touch-live-wip`; probe/touch events untested; legacy GPIO shim now resolves the dynamic gpiochip base |
 | Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
 | Modem / camera / WiFi / GPU | 0 | **BLOCKED** | 5.15 vendor blobs; out of scope for 7.1 |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
@@ -91,10 +91,12 @@ printed those symbols but did not require them.  The resulting `.config` had
   `CONFIG_PINCTRL_SPRD_UMS9230`, `CONFIG_GPIO_SPRD`, `CONFIG_I2C`,
   `CONFIG_I2C_SPRD` and `CONFIG_SPI_SPRD`.  Add CI gates for pinctrl, AP GPIO,
   I2C/SPI controllers and `CONFIG_INPUT_TOUCHSCREEN` so this cannot regress.
-- **Touch latest.** `rmx3830/touch-live-wip` @ `f6b4829`, CI `49534663828`
-  green.  Local package `out/touch-test/kernel-test-touch-rmx3830.zip`
-  (37,955,395 B, sha256
-  `80acb5a4b372d117e9a505f36924b1c84adee272f22c657d5c85a451631da9b3`).
+- **Touch latest.** `rmx3830/touch-live-wip` @ `10b16c3`, CI `49537634556`
+  green.  The compatibility shim now resolves the DT phandle through
+  `gpio_device_find_by_fwnode()` and adds `gpio_device_get_base()` instead of
+  assuming the AP GPIO base is 0; `gpio-sprd` uses a dynamic base.  Local
+  package `out/touch-test/kernel-test-touch-rmx3830.zip` (37,955,157 B,
+  sha256 `c68472537688a08def6abdd49a1ce159c1e908f314bc59dd757a68fc8f060e19`).
 - **Charger latest.** `rmx3830/charger-live-wip` @ `54b2a30`, CI
   `49534631215` green.  Includes the current-register rounding fix (`f4ff973`)
   and the controller config.  Local package
@@ -102,25 +104,26 @@ printed those symbols but did not require them.  The resulting `.config` had
   `aa0146ee00317c433b370342bef97ae9a4fdbfac6886df203ef8d84ddd05e0bc`).
   The driver's power_supply name is `sgm41512-charger`; it exposes configured
   charge values, not battery voltage/current (the FGU provides those).
-- **Combined image.** New branch `rmx3830/full-live-wip` @ `8bbbb37` combines
+- **Combined image.** New branch `rmx3830/full-live-wip` @ `3a36f77` combines
   the touch driver/SPI3 node and the charger driver/I2C2 node on top of the
-  panel/audio/thermal/PMIC line.  CI `49534598345` is green (8m1s).  Its
+  panel/audio/thermal/PMIC line.  CI `49537675654` is green (8m1s).  Its
   artifact `.config` contains `CONFIG_PINCTRL=y`, `CONFIG_GPIO_SPRD=y`,
   `CONFIG_I2C_SPRD=y`, `CONFIG_SPI_SPRD=y`,
   `CONFIG_TOUCHSCREEN_FOCALTECH_FT8057P=y` and
   `CONFIG_CHARGER_SGM41512=y`; the build log shows `pinctrl-sprd-ums9230.o`,
   `gpio-sprd.o`, `i2c-sprd.o`, `spi-sprd.o`, the FTS objects and
   `sgm41512.o`.  Local package
-  `out/full-live-test/kernel-test-full-live-rmx3830.zip` (37,957,793 B,
-  sha256 `b6b528980f08f33a8382b2541d4583d9692731787fa6ec7fd5bb33ce93e9dea1`).
+  `out/full-live-test/kernel-test-full-live-rmx3830.zip` (37,958,057 B,
+  sha256 `8ff48fc30fa11828fa9086ef6124a63384c8da6596659f6311a3daaf4bdb0d99`).
 
 ### Limits / WIP
 
 - No hardware probe, touch event or charge cycle has been observed.  The
   packages are unsigned, local-only and unflashed.
-- The touch driver still uses legacy `gpio_request()`/`gpio_to_irq()`; the
-  compatibility shim returns AP GPIO 144/146 directly and assumes the AP GPIO
-  legacy base is 0.
+- The touch driver still uses legacy `gpio_request()`/`gpio_to_irq()`, but the
+  compatibility shim now translates the AP GPIO phandle to its dynamic
+  gpiochip base instead of assuming base 0.  Probe/IRQ behaviour is still
+  unverified on hardware.
 - The charger's JEITA/termination/thermal behaviour is unverified; keep the
   500 mA input / 1 A charge / 4.2 V test limits.
 - The separate touch/charger packages remain the isolation tests; full-live is
