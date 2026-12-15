@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config UNISOC_WCN_BOOT
+	tristate "Unisoc Marlin3 Lite WCN/GNSS boot and firmware validation"
+	depends on OF && COMMON_CLK && REGULATOR && FW_LOADER
+	select REGMAP
+	help
+	  Stage-1 clean-room boot driver for the Unisoc Marlin3 Lite WCN
+	  subsystem (Wi-Fi/BT/FM/GNSS) used on UMS9230 boards.
+
+	  The driver acquires the board regulators, clocks and GPIOs, follows
+	  the observed regulator/clock/reset power sequence, and validates the
+	  raw Cortex-M firmware images (wcnmodem.bin and gnssmodem.bin) before
+	  the SDIO upload transport is connected.  It does not upload firmware
+	  to the WCN core on its own.
+
+	  To compile this driver as a module, choose M here: the module will be
+	  called unisoc_wcn_boot.

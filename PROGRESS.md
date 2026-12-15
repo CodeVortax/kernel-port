@@ -38,7 +38,7 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F9 | FocalTech FT8057P touch image | **WIP** | branch `rmx3830/touch-live-wip` @ `10b16c3`; CI `49537634556` green; package `out/touch-test/kernel-test-touch-rmx3830.zip` 37,955,157 B, sha256 `c6847253…`; probe/touch events untested |
 | F10 | SGM41512 charger image | **WIP** | branch `rmx3830/charger-live-wip` @ `54b2a30`; CI `49534631215` green; package `out/charger-test/kernel-test-charger-rmx3830.zip` 37,892,772 B, sha256 `aa0146ee…`; probe/charge cycle untested |
 | F11 | Combined touch + charger image | **WIP** | branch `rmx3830/full-live-wip` @ `3a36f77`; CI `49537675654` green (8m1s); package `out/full-live-test/kernel-test-full-live-rmx3830.zip` 37,958,057 B, sha256 `8ff48fc3…`; both new probes untested |
-| F12 | Vendor RE: Marlin3 Lite WCN/GNSS | **WIP** | branch `rmx3830/re-wcn`; read-only extraction of closed firmware and vendor modules; raw Cortex-M images parsed at link bases `0x00100000` (WCN) and `0x00050000` (GNSS); initial string/xref map in `scripts/re/cortexm_fw.py`; no 7.1 WCN driver yet |
+| F12 | Vendor RE: Marlin3 Lite WCN/GNSS | **WIP** | branch `rmx3830/re-wcn`; read-only extraction of closed firmware and vendor modules; raw Cortex-M images parsed at link bases `0x00100000` (WCN) and `0x00050000` (GNSS); initial string/xref map in `scripts/re/cortexm_fw.py`; first clean-room stage-1 7.1 source added locally (`overlay/drivers/misc/unisoc_wcn/`), no SDIO upload transport yet and not CI-tested |
 
 ---
 
@@ -70,8 +70,61 @@ evidence changes.
 | Input (keys/vibrator) | 55 | **WIP** | `gpio-keys` uses the stock HULK mapping (power PMIC EIC1, vol-up EIC4, vol-down AP GPIO124); `sc27xx-vibra` enabled; both compile; no key event or vibration observed |
 | Touch | 35 | **WIP** | live FT8057P on SPI3 (SPI3 controller now enabled), IRQ AP GPIO 144, reset AP GPIO 146 (AP GPIO/pinctrl now enabled); vendor FTS driver ported and build-green on `rmx3830/touch-live-wip`; probe/touch events untested; legacy GPIO shim now resolves the dynamic gpiochip base |
 | Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
-| Modem / camera / WiFi / GPU | 2 | **WIP** | Vendor RE started on the closed Marlin3 Lite WCN/GNSS stack: raw Cortex-M firmware parsed, version/source-string maps recovered, unstripped vendor modules copied read-only; vendor kernel source exists for the WCN side but no 7.1 driver is wired yet. Camera/modem/ISP are still unstarted; 5.15 GKI modules still cannot load on 7.1. |
+| Modem / camera / WiFi / GPU | 2 | **WIP** | Vendor RE started on the closed Marlin3 Lite WCN/GNSS stack: raw Cortex-M firmware parsed, version/source-string maps recovered, unstripped vendor modules copied read-only; first clean-room stage-1 7.1 WCN boot/firmware-validation source exists locally, but there is no board node or SDIO upload transport yet. Camera/modem/ISP are still unstarted; 5.15 GKI modules still cannot load on 7.1. |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
+
+---
+
+## 2026-12-15 — session 19: first clean-room Marlin3 Lite WCN source
+
+**State:** moved from firmware analysis to an original in-tree 7.1 source for
+the WCN boot stage.  This is deliberately a small, reviewable driver rather
+than a copy of the 5.15 vendor stack.
+
+### Done
+
+- **New source.** `overlay/drivers/misc/unisoc_wcn/` contains
+  `unisoc_wcn_boot.c`, `Kconfig` and `Makefile`; patch
+  `overlay/patches/0004-misc-add-unisoc-wcn-boot.patch` wires it into
+  `drivers/misc`.  Config gate: `CONFIG_UNISOC_WCN_BOOT=y` in the board
+  fragment and the CI required-config list.
+- **What the driver does.** It binds `unisoc,marlin3lite_sdio`, acquires the
+  board `dcxo18`/`dvdd12`/`avdd12`/`avdd33` supplies, `clk_32k`/`source`/
+  `enable` clocks and enable/reset/wakeup/IRQ GPIOs, parses the three PMIC
+  bound-chip tuples, and implements the observed power sequence
+  (`dcxo18 -> clocks -> dvdd12 -> chip enable -> reset release -> avdd12 ->
+  avdd33`) with a reverse teardown path.  Hardware power-up is behind
+  `auto_power=0` until the SDIO transport exists.
+- **Firmware validation.** It requests `wcnmodem.bin` and `gnssmodem.bin`,
+  checks the Cortex-M initial SP and Thumb reset vector against the link base
+  and image extent, enforces the Marlin3 Lite WCN window `0xe7400`, and logs
+  the embedded version/project tags (`MARLIN3_…`, `sc2355_marlin3_lite`,
+  `GNSS_…`, `W24.46.1`).  It does **not** upload the images to the WCN core.
+- **Legal basis recorded.** The vendor kernel-side WCN source is
+  `GPL-2.0-only`; this file is an original reduced implementation, keeps the
+  GPL-2.0-only identifier, and no proprietary firmware blob is committed.
+  Firmware analysis copies remain in ignored `work/re/wcn/`.
+
+### Limits / WIP
+
+- Not compile-tested yet: no branch push/CI run in this session.  The patch
+  applies cleanly to the pinned fork's `drivers/misc/Kconfig`/`Makefile`, the
+  C file is clang-format clean, and `git diff --check` is clean, but no object
+  has been built.
+- No board DTS node yet, so the driver has nothing to bind on the C51; no
+  SDIO upload/transport, memory-power or BT/Wi-Fi/GNSS protocol layer yet.
+- Hardware is untouched; no packages, no publishes, no device commands.
+- Q32 (`gnssmodem.bin` larger than the M3L GNSS IRAM constant) is still open;
+  the driver only warns and does not enforce a GNSS maximum.
+
+### Next actions
+
+1. Compile the branch in CI, fix any 7.1 API errors, then add the C51 board
+   node with the live supplies/clocks/GPIOs.
+2. Port the minimal SDIO direct-write/boot handshake (`sdiohal` address/data
+   window -> CP memory upload -> reset release -> sync word) before enabling
+   `auto_power`.
+3. Keep GNSS upload disabled until Q32 is resolved on hardware.
 
 ---
 

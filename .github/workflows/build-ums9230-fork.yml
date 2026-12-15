@@ -151,6 +151,7 @@ jobs:
                    CONFIG_SND_SOC_SPRD_VBC_V4_DSP \
                    CONFIG_SND_SOC_SC2730 CONFIG_SND_SOC_UMS9230_DIGITAL \
                    CONFIG_CHARGER_SGM41512 \
+                   CONFIG_UNISOC_WCN_BOOT \
                    CONFIG_PSTORE_RAM CONFIG_PSTORE_CONSOLE; do
             grep -q "^$s=y" .config || { echo "missing $s"; exit 1; }
           done

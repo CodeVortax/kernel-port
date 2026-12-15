@@ -708,6 +708,16 @@ control charging.
   so the `/odm/firmware` firmware-class path is relevant.  `M3L_GNSS_FIRMWARE_MAX_SIZE`
   is `0x2b000` while the live raw GNSS file is `0x91802`; the raw path does not
   enforce that max (Q32).
+- **Live DT memory windows.** `sprd,btwf-ram = <0x100000 0xe7400 0x40400000>`
+  is the CPU-local WCN RAM range plus the `0x40400000` system offset, i.e.
+  system `0x40500000..0x405e7400`; this matches `CP_START_ADDR`.  The GNSS
+  dump node gives `gnss-iram = <0x40a50000 0x2b000>`, `gnss-dram =
+  <0x40a80000 0x30000>` and `gnss-te-mem = <0x40e40000 0x30000>`.
+- **License / RE boundary.** The vendor kernel-side WCN source is
+  `SPDX-License-Identifier: GPL-2.0-only`; the Cortex-M firmware blobs remain
+  proprietary and are not redistributed.  The first clean-room stage-1 7.1
+  source is `overlay/drivers/misc/unisoc_wcn/unisoc_wcn_boot.c`, also
+  GPL-2.0-only; it validates the raw vector images but does not upload them.
 - **Initial string/xref map.** `python3 scripts/re/cortexm_fw.py xrefs ...`
   recovered 136 unique printable strings / 355 candidate LDR-literal refs in
   `wcnmodem.bin`, including `sdiom_cp.c`, `scheduler.c`, `vdev_txrx.c`,
