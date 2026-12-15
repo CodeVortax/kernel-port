@@ -631,13 +631,17 @@ control charging.
   `lcd_name=` registration gate.  The vendor DRM panel-notifier block was
   already disabled in the source; no 7.1 replacement is needed for probe.
   Auto-upgrade and pinctrl are disabled for the first bring-up.
-- **Build evidence.** CI runs `49528373045` and `49530197875` compiled `focaltech_core.o`,
+- **Build evidence.** CI runs `49528373045`, `49530197875` and the controller-enabled `49534663828` (`f6b4829`) compiled `focaltech_core.o`,
   `focaltech_spi_v2.o`, `focaltech_esdcheck.o`, `focaltech_ex_fun.o`,
   `focaltech_ex_mode.o`, `focaltech_flash_spi.o`, `focaltech_gesture.o`,
   `focaltech_point_report_check.o`, `focaltech_test.o`,
   `focaltech_test_ft8057p.o` and `focaltech_test_ini.o`, and linked them
   into the Image.  The board DTB contains the SPI3 touch node.  The driver
-  has **not** probed on hardware yet.
+  has **not** probed on hardware yet.  The controller-enabled build contains
+  `CONFIG_PINCTRL=y`, `CONFIG_PINCTRL_SPRD_UMS9230=y`, `CONFIG_GPIO_SPRD=y`
+  and `CONFIG_SPI_SPRD=y`, and builds `pinctrl-sprd-ums9230.o`, `gpio-sprd.o`
+  and `spi-sprd.o`; without these the SPI3 bus and AP GPIO IRQ/reset pins
+  could not exist.
 - **Risk to verify first.** The driver still uses legacy
   `gpio_request()`/`gpio_to_irq()`; the shim returns the controller-local
   pin number and assumes the UMS9230 AP GPIO legacy base is 0.  If probe
@@ -656,11 +660,22 @@ control charging.
   and OTG boost, enables termination, and uses conservative first-test
   limits: 500 mA input, 1 A charge, 120 mA termination, 4.2 V.  The board
   DTS adds `charger@6b` under `&i2c2` with the AP GPIO 133 interrupt.
-- **Build evidence.** CI run `49530559484` compiled `sgm41512.o`, passed the
-  `CONFIG_CHARGER_SGM41512=y` gate and produced the Image + DTB.  The local
-  test package is `out/charger-test/kernel-test-charger-rmx3830.zip`
-  (sha256 `9ac7e95c…`, 37,860,171 B).  No charger probe, register read or
-  charge cycle has been observed on hardware.
+- **Build evidence.** CI runs `49530559484` and the controller-enabled
+  `49534631215` (`54b2a30`) compiled `sgm41512.o`, passed the
+  `CONFIG_CHARGER_SGM41512=y` gate and produced the Image + DTB.  The latter
+  `.config` has `CONFIG_PINCTRL=y`, `CONFIG_PINCTRL_SPRD_UMS9230=y`,
+  `CONFIG_GPIO_SPRD=y`, `CONFIG_I2C_SPRD=y` and `CONFIG_SPI_SPRD=y`, and its
+  log builds `pinctrl-sprd-ums9230.o`, `gpio-sprd.o` and `i2c-sprd.o`; without
+  them I2C2 and the AP GPIO 133 IRQ could not exist.  The power_supply name is
+  `sgm41512-charger`; it exposes configured charge values, not battery
+  voltage/current (the SC2730 FGU provides those).  The local test package is
+  `out/charger-test/kernel-test-charger-rmx3830.zip` (sha256 `aa0146ee…`,
+  37,892,772 B).  No charger probe, register read or charge cycle has been
+  observed on hardware.
+- **Combined test.** `rmx3830/full-live-wip` @ `8bbbb37`, CI `49534598345`
+  green (8m1s), combines both drivers and nodes on the panel/audio/thermal
+  line.  Local package `out/full-live-test/kernel-test-full-live-rmx3830.zip`
+  (sha256 `b6b52898…`, 37,957,793 B).
 
 ## Toolchain reality in this workspace
 
