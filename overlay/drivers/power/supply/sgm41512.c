@@ -168,7 +168,7 @@ static int sgm41512_set_charge_current(struct sgm41512 *sgm, u32 ua)
 	u8 val;
 
 	ma = clamp(ma, SGM41512_ICHG_MIN_MA, SGM41512_ICHG_MAX_MA);
-	val = ma / SGM41512_ICHG_STEP_MA;
+	val = DIV_ROUND_CLOSEST(ma, SGM41512_ICHG_STEP_MA);
 	return sgm41512_update_bits(sgm, SGM41512_REG_02,
 				    REG02_ICHG_MASK, val);
 }
@@ -179,7 +179,8 @@ static int sgm41512_set_term_current(struct sgm41512 *sgm, u32 ua)
 	u8 val;
 
 	ma = clamp(ma, SGM41512_ITERM_MIN_MA, SGM41512_ITERM_MAX_MA);
-	val = (ma - SGM41512_ITERM_OFFSET_MA) / SGM41512_ITERM_STEP_MA;
+	val = DIV_ROUND_CLOSEST(ma - SGM41512_ITERM_OFFSET_MA,
+				SGM41512_ITERM_STEP_MA);
 	return sgm41512_update_bits(sgm, SGM41512_REG_03,
 				    REG03_ITERM_MASK, val);
 }
