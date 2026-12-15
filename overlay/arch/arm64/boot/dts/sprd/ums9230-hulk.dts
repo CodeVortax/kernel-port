@@ -366,6 +366,38 @@
 };
 
 /*
+ * FocalTech FT8057P touch controller on SPI3.
+ *
+ * The live stock device tree and the running Android kernel identify this as
+ * the FocalTech FTS controller (driver name fts_ts-modules, chip type
+ * FT8057P), not the Omnivision/ChipOne/Himax/Jadard entries that also share
+ * the stock multi-compatible node.  Reset is AP GPIO 146 and the interrupt is
+ * AP GPIO 144; the stock node also uses SPI mode 3 and 9.6 MHz.
+ */
+&spi3 {
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	touchscreen@0 {
+		compatible = "focaltech,fts-modules";
+		reg = <0>;
+		spi-max-frequency = <9600000>;
+		spi-cpha;
+
+		interrupt-parent = <&ap_gpio>;
+		interrupts = <144 IRQ_TYPE_EDGE_FALLING>;
+
+		focaltech,reset-gpio = <&ap_gpio 146 0>;
+		focaltech,irq-gpio = <&ap_gpio 144 0>;
+		focaltech,display-coords = <0 0 719 1599>;
+		focaltech,max-touch-number = <10>;
+
+		status = "okay";
+	};
+};
+
+/*
  * SGM41512 charger on I2C2.  The live stock device tree describes the chip
  * at 0x6b with its interrupt on AP GPIO 133; the OPLUS charger-manager stack
  * above it is 5.15-only, so the minimal mainline driver is used instead.
