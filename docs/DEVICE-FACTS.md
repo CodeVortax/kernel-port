@@ -333,12 +333,31 @@ Source DTSI: `vendor-kernel-5.15/arch/arm64/boot/dts/sprd/lcd/lcd_ft8057p_s_ld_m
 `reset-on-sequence = <1 5>, <0 5>, <1 30>`, `width-mm = 0x47`, `height-mm = 0x9C`,
 `power-i2c-val = [12 12 43]`.
 
-### Touch
+### Touch (live identity, verified 2026-12-14)
 
-SPI3 (`spi@20150000`) node `omnivision_tcm@0`, compatible list is the Oppo multi-IC
-container: `omnivision_tcm-modules`, `chipone-tddi-modules`, `himax_mmi-modules`,
-`focaltech,fts-modules`, `jadard,jdcommon-modules`. Live input device is
-**`fts_ts-modules`** (input39) → **FocalTech IC** (+ `jiiov-keys` fingerprint on input40).
+SPI3 (`spi@20150000`) has one child at `reg = <0>`, `spi-max-frequency = <0x927c00>`
+(9.6 MHz), `spi-cpha`, and the Oppo multi-IC compatible list
+`omnivision_tcm-modules`, `chipone-tddi-modules`, `himax_mmi-modules`,
+`focaltech,fts-modules`, `jadard,jdcommon-modules`.  On the running C51 the bound
+driver is `fts_ts-modules`, the input device is named `fts_ts-modules` (input39) and
+the vendor `focaltech_config.h` selects `_FT8057P` (chip ID `0x80570C28`).  A second
+input device, `jiiov-keys` (input40), is the fingerprint key.
+
+The live node also gives the wiring used by the port:
+
+```
+compatible = "focaltech,fts-modules";
+spi-max-frequency = <9600000>;  spi-cpha;  reg = <0>;
+focaltech,irq-gpio   = <&ap_gpio 144 0>;
+focaltech,reset-gpio = <&ap_gpio 146 0>;
+focaltech,display-coords = <0 0 719 1599>;
+focaltech,max-touch-number = <10>;
+```
+
+`spi3.0` is the SPI client; the GPIO numbers above are AP GPIO 144 (IRQ) and 146
+(reset), not the PMIC EIC.  The stock Android driver was `fts_ts-modules`; there is
+no mainline FTS driver, so the vendor source is being ported on
+`rmx3830/touch-live-wip` (see below).
 
 ### SoC and memory
 
@@ -455,6 +474,46 @@ assuming the block is clocked.
   the standard OCV/resistance properties; vendor charge/JEITA properties
   wait for a charger driver.
 
+### Charger (live SGM41512, verified 2026-12-14)
+
+The live DT, not the generic stock board dump, resolves the charger path:
+
+```
+/soc/ap-apb/i2c@0x200f0000/sgm41512@6B
+  compatible = "oplus,sgm41512";
+  reg = <0x6b>;
+  interrupt-parent = <&ap_gpio>;
+  interrupts = <0x85 0>;              /* AP GPIO 133 */
+  sgm41512-irq-gpio = <&ap_gpio 0x85 0>;
+  status = "okay";
+```
+
+I2C controller is `i2c@200f0000` (I2C2), the client is at address `0x6b`, and the
+running driver is `sgm41512-charger` (`/sys/bus/i2c/devices/2-006b/driver` points at
+it).  The vendor OPLUS charger stack (`oplus_chg`, a 2.6 MB module) is 5.15-only and
+cannot be ported; the 1835-line vendor `sgm41512_chg.c` also depends on vendor
+extcon/USB-PHY/syscon plumbing.  A minimal autonomous driver is therefore used for
+the first bring-up: it programs the SGM41512 directly and exposes one power_supply,
+without the OPLUS charger-manager policy engine.
+
+The C51 battery parameters from the live DT are:
+
+```
+charge-full-design-microamp-hours = <4570000>;
+fullbatt-voltage                   = <4373000>;   /* 0x42ba08 */
+fullbatt-current                   = <120000>;    /* 0x1d4c0 */
+charge-term-current-microamp       = <120000>;
+voltage-min-design-microvolt       = <3455000>;   /* 0x34b818 */
+constant-charge-voltage-max-microvolt = <4435000>; /* 0x43ac38 */
+charge-dcp-current-microamp        = <2000000 2500000>;
+charge-fchg-current-microamp       = <3250000 2000000>;
+```
+
+The first test deliberately uses **500 mA input, 1 A charge, 120 mA termination
+and 4.2 V**, below the stock full-battery target, until charge safety and thermal
+behaviour are verified.  The `chg-thermal` ADC zone is read-only and does not
+control charging.
+
 ### PMIC RTC and Type-C/PD (verified 2026-12-13)
 
 - Stock DT has `rtc@200`, compatible `sprd,sc2730-rtc`, `sprd,sc2731-rtc`,
@@ -467,8 +526,8 @@ assuming the block is clocked.
   board DT did not provide one, so those images stayed peripheral-only even
   with Type-C/PD enabled.  `rmx3830/full-wip` now adds a `usb-c-connector`
   child with a graph endpoint to MUSB; this is build-verified only.
-- No mainline SC2730 charger/fast-charger driver is present yet; Type-C can
-  report cable/PD state but cannot charge.
+- No mainline SC2730 charger/fast-charger driver is present; the external
+  SGM41512 at I2C2 0x6b is the charge path (see the live SGM41512 subsection).
 - SoC thermal: the fork has `drivers/thermal/sprd_thermal.c`, matching
   `sprd,ums512-thermal` (the UMS9230 node lists it as a fallback). The fork's
   `ums9230.dtsi` already has `ap_thm0`/`ap_thm2` and the `thermal-zones`
@@ -551,6 +610,57 @@ assuming the block is clocked.
   the two IIS links, the enabled PMIC codec, the three ADC sensors and the
   three zones.  No playback or temperature reading has been observed on
   hardware.
+
+### Touch driver port (build-verified 2026-12-15)
+
+- **Source.** The vendor FTS tree
+  (`vendor-dt-modules-5.15/bsp/modules/kernel5.15/touchscreen/odm/focaltech_touch`)
+  is copied to `overlay/drivers/input/touchscreen/focaltech_ft8057p/`; it is
+  not a hand-written driver.  `focaltech_config.h` selects `_FT8057P`
+  (`0x80570C28`), matching the live input device.
+- **Board node.** `&spi3` is enabled with one `touchscreen@0` child:
+  `compatible = "focaltech,fts-modules"`, `reg = <0>`, 9.6 MHz,
+  `spi-cpha`, IRQ AP GPIO 144, reset AP GPIO 146, 10 points,
+  720x1600 coordinates.  This mirrors the live stock node's FocalTech
+  properties, not the other four compatible strings on that node.
+- **7.1 adaptations.** Add a small `include/linux/of_gpio.h` compatibility
+  shim for `of_get_named_gpio_flags()` (the helper and header are gone),
+  replace `PDE_DATA()` with `pde_data()`, use `kernel_read()` for the test
+  ini, make the SPI `remove` callback return `void`, use
+  `dev_get_drvdata()` on the SPI device, and drop the Android bootloader
+  `lcd_name=` registration gate.  The vendor DRM panel-notifier block was
+  already disabled in the source; no 7.1 replacement is needed for probe.
+  Auto-upgrade and pinctrl are disabled for the first bring-up.
+- **Build evidence.** CI runs `49528373045` and `49530197875` compiled `focaltech_core.o`,
+  `focaltech_spi_v2.o`, `focaltech_esdcheck.o`, `focaltech_ex_fun.o`,
+  `focaltech_ex_mode.o`, `focaltech_flash_spi.o`, `focaltech_gesture.o`,
+  `focaltech_point_report_check.o`, `focaltech_test.o`,
+  `focaltech_test_ft8057p.o` and `focaltech_test_ini.o`, and linked them
+  into the Image.  The board DTB contains the SPI3 touch node.  The driver
+  has **not** probed on hardware yet.
+- **Risk to verify first.** The driver still uses legacy
+  `gpio_request()`/`gpio_to_irq()`; the shim returns the controller-local
+  pin number and assumes the UMS9230 AP GPIO legacy base is 0.  If probe
+  fails at GPIO/IRQ, check `/sys/kernel/debug/gpio` and the AP GPIO chip
+  base before changing anything else.
+
+### Charger driver port (build-verified 2026-12-15)
+
+- **Part and wiring.** Live DT: SGM41512 at I2C2 `0x6b`, IRQ AP GPIO 133,
+  compatible `oplus,sgm41512`; the running Android driver is
+  `sgm41512-charger`.  The vendor `oplus_chg` stack is 2.6 MB of 5.15 GKI
+  code and cannot be ported as-is; the standalone `sgm41512_chg.c` also
+  depends on vendor extcon/PHY/syscon plumbing.
+- **Minimal driver.** `overlay/drivers/power/supply/sgm41512.c` programs the
+  chip directly and registers one `power_supply`.  It disables the watchdog
+  and OTG boost, enables termination, and uses conservative first-test
+  limits: 500 mA input, 1 A charge, 120 mA termination, 4.2 V.  The board
+  DTS adds `charger@6b` under `&i2c2` with the AP GPIO 133 interrupt.
+- **Build evidence.** CI run `49530559484` compiled `sgm41512.o`, passed the
+  `CONFIG_CHARGER_SGM41512=y` gate and produced the Image + DTB.  The local
+  test package is `out/charger-test/kernel-test-charger-rmx3830.zip`
+  (sha256 `9ac7e95c…`, 37,860,171 B).  No charger probe, register read or
+  charge cycle has been observed on hardware.
 
 ## Toolchain reality in this workspace
 

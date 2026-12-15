@@ -5,7 +5,7 @@ see `AGENTS.md` for the rules.
 
 Status legend: `DONE` · `WIP` · `BLOCKED` · `TODO`
 
-Current date (UTC): **2026-12-14**
+Current date (UTC): **2026-12-15**
 
 ---
 
@@ -24,7 +24,7 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | M2b | Clock driver `ums9230-clk.c` → 7.1 | **WIP** | `2decf47f` driver compiles clean in CI; DTS nodes in place; probe untested on hardware |
 | M2c | Pinctrl `qogirl6` → 7.1 | **DONE** | `67c8e67b`: 436-pin driver + core offsets + binding + DTS node; CI green, `pinctrl-sprd-qogirl6.o` compiled, zero warnings; pin groups deferred |
 | M3 | First hardware boot (blind) | **WIP** | superseded by the fork line; PMIC/regulator compile evidence kept above |
-| M4 | Peripherals (pmic→reg→sdhci→usb→display→touch) | **WIP** | eMMC, USB peripheral, FT8057P-S panel, FGU, RTC/Type-C/thermal, PMIC poweroff and LEDs have build/test packages; touch and charger remain |
+| M4 | Peripherals (pmic→reg→sdhci→usb→display→touch) | **WIP** | eMMC, USB peripheral, FT8057P-S panel, FGU, RTC/Type-C/thermal, PMIC poweroff/LEDs, audio, touch and charger now have build/test packages; none of the new probes is hardware-verified |
 | M5 | Vendor blobs (camera/modem/WCN/GPU) | **BLOCKED** | 5.15 GKI ABI, out of scope |
 | F0 | Fork base pinned + overlay branch | **DONE** | `ums9230-mainline/linux` @ `4a5b97b8`; `overlay/` + pinned CI; branch `rmx3830/overlay` |
 | F1 | Overlay repo online + first CI run | **DONE** | `CodeVortax/kernel-port` public; runs `48875587768`, `48877410113` and `48881680613` (6m38s) green; final artifacts: `Image` 7,922,176 B, DTB 42,648 B, `.config` 17,827 B |
@@ -35,12 +35,14 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F6 | PMIC extras + CPU DVFS/LEDs | **WIP** | branch `rmx3830/pmic-extras` @ `1ae5810`; CI `49179821573` green (7m25s); package 37,621,695 B, sha256 `a0e9269a…`; untested |
 | F7 | Full panel + PMIC + input image | **WIP** | branch `rmx3830/full-wip` @ `877b5cc`; CI `49183743863` green (7m49s); package 37,699,122 B, sha256 `b3fdf8d8…`; panel/backlight/keys/USB role untested |
 | F8 | Audio + PMIC ADC thermal image | **WIP** | branch `rmx3830/audio-thermal-wip` @ `f01487f`; CI `49235239282` green (9m50s); package 37,858,130 B, sha256 `fe17975b…`; audio/thermals untested |
+| F9 | FocalTech FT8057P touch image | **WIP** | branch `rmx3830/touch-live-wip` @ `8c600a2`; CI `49530197875` green; package `out/touch-test/kernel-test-touch-rmx3830.zip` 37,927,584 B, sha256 `25d95dd6…`; probe/touch events untested |
+| F10 | SGM41512 charger image | **WIP** | branch `rmx3830/charger-live-wip` @ `f4ff973`; CI `49530559484` green; package `out/charger-test/kernel-test-charger-rmx3830.zip` 37,860,171 B, sha256 `9ac7e95c…`; probe/charge cycle untested |
 
 ---
 
 ## Port progress by area
 
-**First-boot readiness ~94% · daily driver ~29% · vendor blobs 0% (blocked)**
+**First-boot readiness ~95% · daily driver ~31% · vendor blobs 0% (blocked)**
 
 Rough estimates for the C51 scope, not a promise: `100%` means **built and
 verified on this phone**. A green CI build counts as partial for hardware
@@ -51,23 +53,89 @@ evidence changes.
 |---|---:|---|---|
 | Overlay repo, CI, docs | 100 | **DONE** | public `CodeVortax/kernel-port`; run `48881680613` green; final `Image` + DTB + `.config` artifacts |
 | Pinned fork base | 100 | **DONE** | `ums9230-mainline/linux` @ `4a5b97b8` (Linux 7.1.0-rc1), imported only |
-| Board DTS (first-boot subset) | 98 | **WIP** | memory, UART1, `/chosen`, ramoops, eMMC, USB OTG role link, FGU battery table, Type-C/PD connector, display/panel, PWM backlight, power/volume keys, audio card and PMIC ADC thermistors; touch, charger and full rail/OPP data remain |
+| Board DTS (first-boot subset) | 99 | **WIP** | memory, UART1, `/chosen`, ramoops, eMMC, USB OTG role link, FGU battery table, Type-C/PD connector, display/panel, PWM backlight, power/volume keys, audio card, PMIC ADC thermistors, SPI3 FT8057P touch and I2C2 SGM41512 charger; full rail/OPP data and T612 specifics remain |
 | Kernel config fragment | 99 | **WIP** | gates cover SPI/ADI/MFD/regulator/simpledrm/fbcon/pstore, initramfs/LZ4/bootconfig/tmpfs/devtmpfs/NET/binder, eMMC/filesystems, USB gadget/role switch, FGU ADC/eFuse/EIC, RTC, Type-C TCPM, thermal, CPU DVFS, PMIC LEDs/poweroff, DRM panel/PWM backlight, gpio-keys, vibrator, audio card/PMIC/digital codec and generic ADC thermal; probes untested |
 | Framebuffer console | 70 | **WIP** | simpledrm fallback compiled, DT node disabled for the DRM fbdev console; DPU/DSI/FT8057P-S panel and PWM backlight compile and are in the CI DTB; not seen on hardware |
 | `boot.img` / `vendor_boot.img` packing | 95 | **WIP** | packed from run `48881680613` and payload-hash-verified (kernel + DTBO); v4 addresses, 36 MB vendor ramdisk, 57 B bootconfig; unsigned and not flashed |
 | First hardware boot | 0 | **TODO** | not attempted; needs the packed images and a user flash |
 | PMIC / regulators (SC2730) | 70 | **WIP** | MFD + regulator + ADI build; RTC, Type-C TCPM, thermal and poweroff configs build; T612 rail values and probes untested |
 | RTC / Type-C / thermal / poweroff / LEDs | 65 | **WIP** | RTC, LEDs and poweroff are config-only; Type-C enabled via `pmic_typec_pd`; SoC thermal + CPU cooling enabled; package CI `49179821573` green; no hardware probe |
-| Charger / battery / fuel gauge | 55 | **WIP** | SC2730 FGU with C51 ATL OCV table; Type-C/PD TCPM enabled but no SC2730 charger/fast-charger driver, so charging is not supported yet |
+| Charger / battery / fuel gauge | 65 | **WIP** | SC2730 FGU with C51 ATL OCV table; live SGM41512 at I2C2 0x6b identified (IRQ AP GPIO 133) and minimal autonomous driver build-green; conservative 500 mA/1 A/4.2 V limits; no charge cycle yet |
 | Thermal / CPU DVFS | 60 | **WIP** | `sprd_thermal` + `sprd-cpufreq-v2` + `CPU_THERMAL` enabled; `audio-thermal-wip` adds board/PA/charger generic-adc-thermal zones on PMIC ADC 1/2/4; trip points/calibration and readings untested |
 | Storage (eMMC) | 60 | **WIP** | `sdio3` enable + 8-bit/3.0 V/HS config and filesystem/SELinux/cgroup config in `rmx3830/emmc-wip`; CI `48932862567` green; package staged; not probed on hardware |
 | USB | 55 | **WIP** | MUSB + UMS9230 HS PHY, `vddusb33` always-on; `full-wip` adds `dr_mode = "otg"`, MUSB role switch, TCPM connector graph and `USB_ROLE_SWITCH`; CI `49183743863` green; no VBUS boost; enumeration/role untested |
 | Display (DPU/DSI) | 70 | **WIP** | FT8057P-S panel driver patch, DPU/DSI board wiring and simpledrm-off console on `full-wip`; panel + PWM backlight compile and are in the CI DTB; CI `49183743863` green; panel/backlight untested |
 | Input (keys/vibrator) | 55 | **WIP** | `gpio-keys` uses the stock HULK mapping (power PMIC EIC1, vol-up EIC4, vol-down AP GPIO124); `sc27xx-vibra` enabled; both compile; no key event or vibration observed |
-| Touch | 5 | **TODO** | no mainline driver; vendor wiring (SPI3, GPIO144/145) known |
+| Touch | 35 | **WIP** | live FT8057P on SPI3, IRQ AP GPIO 144, reset AP GPIO 146; vendor FTS driver ported and build-green on `rmx3830/touch-live-wip`; probe/touch events untested; legacy GPIO shim assumes AP base 0 |
 | Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
 | Modem / camera / WiFi / GPU | 0 | **BLOCKED** | 5.15 vendor blobs; out of scope for 7.1 |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
+
+---
+
+## 2026-12-15 — session 16: live charger and touch identity, both drivers build-green
+
+**State:** no hardware report yet, but the two remaining first-class peripherals
+now have build-green drivers and local test images. The live C51 DT resolved the
+charger (SGM41512 at I2C2 0x6b) and confirmed the touch part (FocalTech FT8057P
+on SPI3); both are ported rather than guessed.
+
+### Done
+
+- **Live DT facts.** Read `/proc/device-tree` with
+  `dtc -I fs -O dts` and recorded the charger, battery and touch nodes in
+  `docs/DEVICE-FACTS.md`. The charger is `charger@6b` under `i2c@200f0000`
+  (I2C2), compatible `oplus,sgm41512`, IRQ AP GPIO 133; the running driver is
+  `sgm41512-charger`. The touch client is `spi3.0`, driver `fts_ts-modules`,
+  input device `fts_ts-modules`, chip type `_FT8057P` (`0x80570C28`), IRQ AP
+  GPIO 144, reset AP GPIO 146, 10 points, 720x1600.
+- **Charger branch.** `rmx3830/charger-live-wip` @ `f4ff973` adds a minimal
+  `overlay/drivers/power/supply/sgm41512.c` plus the Kconfig/Makefile patch,
+  the `&i2c2`/`charger@6b` node and `CONFIG_CHARGER_SGM41512=y`. CI
+  `49530559484` is green (the earlier `49268406516` run proved the same
+  driver; `f4ff973` only fixes current-register rounding). First-test limits are deliberately conservative:
+  500 mA input, 1 A charge, 120 mA termination, 4.2 V; the stock full-batt
+  target is 4.373 V. The vendor OPLUS charger-manager stack is not portable.
+- **Touch branch.** `rmx3830/touch-live-wip` @ `8c600a2` copies the vendor FTS driver to
+  `overlay/drivers/input/touchscreen/focaltech_ft8057p/`, adds the SPI3 touch
+  node, Kconfig/Makefile patch and `CONFIG_INPUT_TOUCHSCREEN=y` /
+  `CONFIG_TOUCHSCREEN_FOCALTECH_FT8057P=y`. CI `49530197875` is green and
+  the log shows all FTS objects linking. 7.1 fixes: `of_get_named_gpio_flags`
+  shim, `pde_data()`, `kernel_read()`, void SPI `remove`, `dev_get_drvdata()`,
+  no bootloader `lcd_name=` gate; auto-upgrade/pinctrl disabled for bring-up.
+  `8c600a2` also fixes the IRQ debug format and a NULL `irq_desc` deref.
+- **Docs.** `docs/DEVICE-FACTS.md` now has the live touch identity, the live
+  SGM41512 wiring/battery values and build evidence for both ports.
+- **Packages.** Local only, not published:
+  `out/charger-test/kernel-test-charger-rmx3830.zip` (37,860,171 B, sha256
+  `9ac7e95c1496430a99846f779f81d56f4206dfc27eba0e8821c7b47ddc53658b`) and
+  `out/touch-test/kernel-test-touch-rmx3830.zip` (37,927,584 B, sha256
+  `25d95dd6949c2b5c0a0da57f639393ba391571b22bb4ff5f0dbae1c750245619`).
+
+### Limits / WIP
+
+- **No hardware probe or charge cycle.** The charger driver has never touched
+  the SGM41512; the touch driver has never read the chip ID or delivered a
+  touch event. Both images are unsigned and unflashed.
+- **Touch risk.** The driver still uses legacy `gpio_request()`/`gpio_to_irq()`;
+  the compatibility shim returns the controller-local pin and assumes the
+  UMS9230 AP GPIO legacy base is 0. If probe fails, check the GPIO base and
+  `/sys/kernel/debug/gpio` first.
+- **Charger safety.** JEITA, termination and thermal behaviour are unverified.
+  Keep the 4.2 V/1 A limits until a full plug/unplug test is recorded.
+- **Audio/panel/keys/USB/eMMC/FGU** remain inherited but untested. The touch
+  branch includes audio/thermal; the charger branch includes audio/thermal too.
+  Neither package includes the other's new driver.
+
+### Next actions
+
+1. Flash the touch package and record `spi3.0`, `fts_ts-modules`, input device
+   and touch events; fix GPIO/IRQ/chip-ID errors from dmesg.
+2. Flash the charger package and record `/sys/class/power_supply/`, SGM/FGU
+   voltage/current/temp and one plug/unplug cycle; stop if hot.
+3. Only after both probes work, build a combined `full-live` image.
+4. Keep the known-good fallback image; do not publish either local package
+   without an explicit request.
 
 ---
 
@@ -966,7 +1034,9 @@ nothing is journalled before a panic, even though the script had truncated and r
 | Q27 | Does the UMS9230 audio card probe with the IIS0/IIS1 -> digital/SC2730 codec links, and does headphone/earpiece/speaker playback work? | `audio-thermal-wip` package `fe17975b…`; `/proc/asound/cards`, dmesg, playback test |
 | Q28 | Do the PMIC ADC board/PA/charger thermal zones report plausible temperatures? | `audio-thermal-wip` package; `/sys/class/thermal/thermal_zone*/type` and `temp` |
 | Q29 | Which headset-jack driver/path does the C51 need? The stock node is `unisoc,headset`; the fork has no matching driver. | audio follow-up; live DT/jack GPIO and ADC channel |
-| Q22 | Which charger path does the C51 actually use? The dumped generic board DT has `pmic_fchg` and `charger-manager` disabled, while the vendor HULK overlay has BQ2560x/BQ2597x but a different battery pack. | need the live `/proc/device-tree` or the real dtbo partition dump before enabling any external charger |
+| ~~Q22~~ | ~~Which charger path does the C51 actually use?~~ **ANSWERED: SGM41512 at I2C2 0x6b, IRQ AP GPIO 133, compatible `oplus,sgm41512`; minimal autonomous driver build-green** | charge safety/termination/JEITA still need Q31 |
+| Q30 | Does the ported FT8057P FTS driver probe on SPI3 (chip ID `0x80570C28`), and does it deliver correct single/multi-touch events? | `rmx3830/touch-live-wip` package; `spi3.0`, input device, `getevent -l`, dmesg |
+| Q31 | Does the SGM41512 accept the 500 mA/1 A/4.2 V settings, charge the battery, terminate and stay within thermal limits? | `rmx3830/charger-live-wip` package; power_supply values, dmesg, USB meter, thermal zones |
 
 Resolve Q5 (clock rates) and Q8 (reboot cause) with `scripts/collect-device-facts.sh`; Q7
 needs an actual boot of the 7.1 kernel.
