@@ -679,6 +679,51 @@ control charging.
   line.  Local package `out/full-live-test/kernel-test-full-live-rmx3830.zip`
   (sha256 `8ff48fc3…`, 37,958,057 B).
 
+### Vendor reverse engineering — Marlin3 Lite WCN/GNSS (2026-12-15)
+
+- **Live blobs pulled read-only.** From the rooted C51: `/odm/firmware/wcnmodem.bin`
+  is 947,120 B (`0xe73b0`) and `/odm/firmware/gnssmodem.bin` is 595,970 B
+  (`0x91802`); Hulk INI files are `wifi_board_config_hulk.ini` and
+  `bt_configure_rf_hulk.ini`.  `/vendor/lib/modules` has unstripped
+  `unisoc_wcn_bsp.ko`, `sprd_wlan_combo.ko`, `sprdbt_tty.ko`, `sprd_fm.ko` and
+  `unisoc_gnss_{common_ctl_all,dbg,pmnotify_ctl}.ko`; local copies live in
+  ignored `work/re/wcn/`.
+- **Raw Cortex-M images, not wrapped.** `scripts/re/cortexm_fw.py info` shows
+  both firmware files begin with a Cortex-M vector table (little-endian, Thumb
+  pointers) and no ELF/secure-image magic.  WCN link base `0x00100000` (initial
+  SP `0x001a0aa0`, reset `0x00100318`, 58 external IRQ vectors); GNSS link base
+  `0x00050000` (SP `0x000a3fc0`, reset `0x00053c2c`, 52 IRQs).  WCN contains
+  `nvic_fault.c`/`cm4_region` strings and both use the vendor CM4 debug register
+  definitions, consistent with a Cortex-M4.
+- **Versions in the blobs.** WCN strings at file offsets `0xdfa4`/`0xdfcc`/`0xe004`:
+  `Platform Version:MARLIN3_20A_W25.02.3`, `Project Version:sc2355_marlin3_lite`,
+  `01-08-2025 10:23:48`.  GNSS strings: `GNSS_20BL_` at `0x3b68` and
+  `W24.46.1` at `0x3b7c`.
+- **Load path.** Vendor `wcn_boot.c` requests `wcnmodem.bin` and
+  `gnssmodem.bin` through `request_firmware()`; when the image does not carry
+  `SEC_IMAGE_MAGIC`/`WCNM` wrappers, it writes the raw file bytes to the WCN
+  system address (`CP_START_ADDR` `0x40500000` from `marlin3_base_glb.h`, max
+  size `0xe7400`; `M3L_GNSS_CP_START_ADDR` `0x40A50000` from
+  `umw2652_glb.h`).  The live C51 has no `/dev/block/by-name/wcnmodem` symlink,
+  so the `/odm/firmware` firmware-class path is relevant.  `M3L_GNSS_FIRMWARE_MAX_SIZE`
+  is `0x2b000` while the live raw GNSS file is `0x91802`; the raw path does not
+  enforce that max (Q32).
+- **Initial string/xref map.** `python3 scripts/re/cortexm_fw.py xrefs ...`
+  recovered 136 unique printable strings / 355 candidate LDR-literal refs in
+  `wcnmodem.bin`, including `sdiom_cp.c`, `scheduler.c`, `vdev_txrx.c`,
+  `wifi_scan.c`, `marlin_fm_ctrl.c`, `qmu_tx.c`, `cmd_tx.c`, `receive.c`,
+  `mcc.c`; and 36 / 166 in `gnssmodem.bin`, including `BBController.c`,
+  `AEController.c`, `AEScheduler.c`, `TEController.c`, `MeasExtractor.c`,
+  `SWTrackingLoop.c`, `ViterbiController.c`.  The scanner is a candidate map
+  (literal pools in data can create false positives); source filenames with
+  clustered refs in code are reliable anchors.
+- **Kernel source is available.** The matching WCN kernel modules source is in
+  `vendor-dt-modules-5.15/bsp/modules/kernel5.15/wcn/` (256 files, including
+  `wlan/wlan_combo`, `bluetooth/driver/tty-515`, `fm/driver`, `gnss/unisoc_gnss`
+  and `bsp/unisoc_wcn_bsp`); the closed portions are the Cortex-M firmware and
+  board configuration.  The pinned fork's `drivers/net/wireless/unisoc` is the
+  unrelated integrated-SIPC WCN path, not the C51 Marlin3 Lite SDIO stack.
+
 ## Toolchain reality in this workspace
 
 `git`, `clang`, `make`, `gcc`, `dtc`, `fdtoverlay`, `unpack_bootimg`, `magiskboot`, `avbtool`

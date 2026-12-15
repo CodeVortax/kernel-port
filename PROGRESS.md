@@ -38,12 +38,13 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F9 | FocalTech FT8057P touch image | **WIP** | branch `rmx3830/touch-live-wip` @ `10b16c3`; CI `49537634556` green; package `out/touch-test/kernel-test-touch-rmx3830.zip` 37,955,157 B, sha256 `c6847253…`; probe/touch events untested |
 | F10 | SGM41512 charger image | **WIP** | branch `rmx3830/charger-live-wip` @ `54b2a30`; CI `49534631215` green; package `out/charger-test/kernel-test-charger-rmx3830.zip` 37,892,772 B, sha256 `aa0146ee…`; probe/charge cycle untested |
 | F11 | Combined touch + charger image | **WIP** | branch `rmx3830/full-live-wip` @ `3a36f77`; CI `49537675654` green (8m1s); package `out/full-live-test/kernel-test-full-live-rmx3830.zip` 37,958,057 B, sha256 `8ff48fc3…`; both new probes untested |
+| F12 | Vendor RE: Marlin3 Lite WCN/GNSS | **WIP** | branch `rmx3830/re-wcn`; read-only extraction of closed firmware and vendor modules; raw Cortex-M images parsed at link bases `0x00100000` (WCN) and `0x00050000` (GNSS); initial string/xref map in `scripts/re/cortexm_fw.py`; no 7.1 WCN driver yet |
 
 ---
 
 ## Port progress by area
 
-**First-boot readiness ~96% · daily driver ~33% · vendor blobs 0% (blocked)**
+**First-boot readiness ~96% · daily driver ~33% · vendor RE started (WIP, no working blob stack yet)**
 
 Rough estimates for the C51 scope, not a promise: `100%` means **built and
 verified on this phone**. A green CI build counts as partial for hardware
@@ -69,8 +70,59 @@ evidence changes.
 | Input (keys/vibrator) | 55 | **WIP** | `gpio-keys` uses the stock HULK mapping (power PMIC EIC1, vol-up EIC4, vol-down AP GPIO124); `sc27xx-vibra` enabled; both compile; no key event or vibration observed |
 | Touch | 35 | **WIP** | live FT8057P on SPI3 (SPI3 controller now enabled), IRQ AP GPIO 144, reset AP GPIO 146 (AP GPIO/pinctrl now enabled); vendor FTS driver ported and build-green on `rmx3830/touch-live-wip`; probe/touch events untested; legacy GPIO shim now resolves the dynamic gpiochip base |
 | Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
-| Modem / camera / WiFi / GPU | 0 | **BLOCKED** | 5.15 vendor blobs; out of scope for 7.1 |
+| Modem / camera / WiFi / GPU | 2 | **WIP** | Vendor RE started on the closed Marlin3 Lite WCN/GNSS stack: raw Cortex-M firmware parsed, version/source-string maps recovered, unstripped vendor modules copied read-only; vendor kernel source exists for the WCN side but no 7.1 driver is wired yet. Camera/modem/ISP are still unstarted; 5.15 GKI modules still cannot load on 7.1. |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
+
+---
+
+## 2026-12-15 — session 18: start vendor reverse engineering (Marlin3 Lite WCN/GNSS)
+
+**State:** stopped treating the vendor stack as only a documentation matrix and
+started the hardest implementation work: binary RE of the closed Unisoc WCN
+subsystem.  First target is **Marlin3 Lite WCN** (Wi-Fi/BT/FM/GNSS), because it
+is the highest-value closed stack and the vendor drop has the kernel-side WCN
+source plus symbol-bearing `.ko` files to anchor the firmware analysis.
+
+### Done
+
+- **Read-only extraction from the running C51.** Copied `/odm/firmware/wcnmodem.bin`
+  (947,120 B), `gnssmodem.bin` (595,970 B), the Hulk Wi-Fi/BT INI files and the
+  unstripped `/vendor/lib/modules/{unisoc_wcn_bsp,sprd_wlan_combo,sprdbt_tty,sprd_fm,unisoc_gnss_*}.ko`
+  into ignored `work/re/wcn/`; no device writes.
+- **Firmware format identified.** Both blobs are raw little-endian Cortex-M
+  vector-table images (not ELF, not `SEC_IMAGE_MAGIC`, no `WCNM` wrapper):
+  WCN links at `0x00100000` (SP `0x001a0aa0`, reset `0x00100318`, 58 external
+  IRQ vectors); GNSS links at `0x00050000` (SP `0x000a3fc0`, reset `0x00053c2c`,
+  52 IRQs).  WCN strings: `MARLIN3_20A_W25.02.3`, `sc2355_marlin3_lite`,
+  `01-08-2025 10:23:48`.  GNSS strings: `GNSS_20BL_`, `W24.46.1`.
+- **Loader path mapped from vendor source.** `request_firmware("wcnmodem.bin")` /
+  `request_firmware("gnssmodem.bin")` raw-byte paths write directly to the WCN
+  system addresses (`CP_START_ADDR` `0x40500000`, `M3L_GNSS_CP_START_ADDR`
+  `0x40A50000`); `/dev/block/by-name/wcnmodem` is absent on the live C51, so
+  the `/odm/firmware` request_firmware path is the relevant one.
+- **RE tool started.** Added `scripts/re/cortexm_fw.py` (Capstone): parses the
+  vector table, disassembles, and scans Thumb LDR-literal references against
+  printable literal slots.  Initial run recovered 136 unique strings / 355
+  candidate refs from `wcnmodem.bin` (e.g. `sdiom_cp.c`, `scheduler.c`,
+  `vdev_txrx.c`, `wifi_scan.c`, `marlin_fm_ctrl.c`, `qmu_tx.c`, `cmd_tx.c`) and
+  36 / 166 from `gnssmodem.bin` (`BBController.c`, `AEController.c`,
+  `AEScheduler.c`, `TEController.c`, `SWTrackingLoop.c`, `ViterbiController.c`).
+- **Vendor module state confirmed.** `/vendor/lib/modules` WCN modules are not
+  stripped and expose symbols; the matching kernel-side source is already in
+  `vendor-dt-modules-5.15/bsp/modules/kernel5.15/wcn` (256 files: WLAN combo,
+  BT TTY, FM, GNSS, `unisoc_wcn_bsp`).
+
+### WIP / next
+
+- Continue tracing the WCN boot/SDIO handshake and use the vendor source as the
+  porting base for a minimal in-tree 7.1 loader/driver; do not try to load the
+  5.15 `.ko` blobs.
+- `M3L_GNSS_FIRMWARE_MAX_SIZE` is `0x2b000` in `umw2652_glb.h`, but the raw
+  `gnssmodem.bin` is `0x91802`; the `request_firmware` raw path writes
+  `firmware->size` without that max check.  Confirm the real GNSS SRAM/window
+  before implementing the port.
+- No new packages, no publishes, no device commands; existing touch/charger
+  validation packages remain staged.
 
 ---
 
@@ -1105,6 +1157,7 @@ nothing is journalled before a panic, even though the script had truncated and r
 | ~~Q22~~ | ~~Which charger path does the C51 actually use?~~ **ANSWERED: SGM41512 at I2C2 0x6b, IRQ AP GPIO 133, compatible `oplus,sgm41512`; minimal autonomous driver build-green** | charge safety/termination/JEITA still need Q31 |
 | Q30 | Does the ported FT8057P FTS driver probe on SPI3 (chip ID `0x80570C28`), and does it deliver correct single/multi-touch events? | `rmx3830/touch-live-wip` package; `spi3.0`, input device, `getevent -l`, dmesg |
 | Q31 | Does the SGM41512 accept the 500 mA/1 A/4.2 V settings, charge the battery, terminate and stay within thermal limits? | `rmx3830/charger-live-wip` package; power_supply values, dmesg, USB meter, thermal zones |
+| Q32 | `gnssmodem.bin` is `0x91802` B, larger than `M3L_GNSS_FIRMWARE_MAX_SIZE` `0x2b000`; the raw `request_firmware` path writes `firmware->size` without a max check. What is the actual GNSS SRAM/window on C51? | WCN/GNSS 7.1 loader port |
 
 Resolve Q5 (clock rates) and Q8 (reboot cause) with `scripts/collect-device-facts.sh`; Q7
 needs an actual boot of the 7.1 kernel.
