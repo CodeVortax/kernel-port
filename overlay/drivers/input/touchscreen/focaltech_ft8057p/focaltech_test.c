@@ -2327,7 +2327,7 @@ static int fts_csv_show(struct seq_file *s, void *v)
 
 static int fts_csv_open(struct inode *inode, struct file *file)
 {
-    return single_open(file, fts_csv_show, PDE_DATA(inode));
+    return single_open(file, fts_csv_show, pde_data(inode));
 }
 
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 6, 0))
@@ -2804,7 +2804,7 @@ static int tp_gesture_read_func(struct seq_file *s, void *v)
 static int tp_gesture_open(struct inode *inode, struct file *file)
 {
     FTS_TEST_INFO("tp_gesture_open open!\n");
-    return single_open(file, tp_gesture_read_func, PDE_DATA(inode));
+    return single_open(file, tp_gesture_read_func, pde_data(inode));
 }
 
 
@@ -2878,7 +2878,7 @@ static int tp_charger_mode_read_func(struct seq_file *s, void *v)
 static int tp_charger_mode_open(struct inode *inode, struct file *file)
 {
     FTS_TEST_INFO("tp_charger_mode open!\n");
-    return single_open(file, tp_charger_mode_read_func, PDE_DATA(inode));
+    return single_open(file, tp_charger_mode_read_func, pde_data(inode));
 }
 
 static ssize_t tp_charger_mode_write(struct file *file, const char *buff,
@@ -2943,7 +2943,7 @@ static int tp_headset_mode_read_func(struct seq_file *s, void *v)
 static int tp_headset_mode_open(struct inode *inode, struct file *file)
 {
     FTS_TEST_INFO("tp_headset_mode open!\n");
-    return single_open(file, tp_headset_mode_read_func, PDE_DATA(inode));
+    return single_open(file, tp_headset_mode_read_func, pde_data(inode));
 }
 
 static ssize_t tp_headset_mode_write(struct file *file, const char *buff,
@@ -3004,7 +3004,7 @@ static int tp_smart_touch_read_func(struct seq_file *s, void *v)
 static int tp_smart_touch_open(struct inode *inode, struct file *file)
 {
     FTS_TEST_INFO("tp_smart_touch open!\n");
-    return single_open(file, tp_smart_touch_read_func, PDE_DATA(inode));
+    return single_open(file, tp_smart_touch_read_func, pde_data(inode));
 }
 
 static ssize_t tp_smart_touch_write(struct file *file, const char *buff,
@@ -3069,7 +3069,7 @@ static int tp_force_water_mode_read_func(struct seq_file *s, void *v)
 static int tp_force_water_mode_open(struct inode *inode, struct file *file)
 {
     FTS_TEST_INFO("tp_force_water_mode open!\n");
-    return single_open(file, tp_force_water_mode_read_func, PDE_DATA(inode));
+    return single_open(file, tp_force_water_mode_read_func, pde_data(inode));
 }
 
 static const struct proc_ops tp_force_water_mode_proc_fops = {
