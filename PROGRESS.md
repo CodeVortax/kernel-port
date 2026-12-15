@@ -127,6 +127,8 @@ touched.
 ### Follow-up
 
 - Pushed `rmx3830/re-wcn` at `9ada84c`; CI `49662837467` is green.
+- Pushed the integrated resource-name fix at `8be332a`; CI `49665065337` is
+  green (8m13s).
 - Fixed the integrated-node resource names: `merlion-chip-en-gpios` /
   `merlion-rst-gpios` and `vddwcn` / `vddwifipa` / `dcxo1v8` are now accepted
   alongside the SDIO-era `enable` / `reset` / `avdd12` / `avdd33` names.
