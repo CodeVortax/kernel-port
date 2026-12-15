@@ -733,6 +733,37 @@ control charging.
   and `bsp/unisoc_wcn_bsp`); the closed portions are the Cortex-M firmware and
   board configuration.  The pinned fork's `drivers/net/wireless/unisoc` is the
   unrelated integrated-SIPC WCN path, not the C51 Marlin3 Lite SDIO stack.
+- **The C51 is `integrate_marlin`, not `marlin3lite_sdio` (verified 2026-12-15).**
+  The active overlay in `dtbo.img` (entry 0) puts the WCN node at
+  `/fragment@…/__overlay__/cpwcn-btwf` with `compatible =
+  "unisoc,integrate_marlin"` and `sprd,name = "wcn_btwf"`; GNSS is
+  `unisoc,integrate_gnss`. In the vendor driver `sprd_wcn.c`, that compatible
+  maps to `g_integ_wcn_data` = `{ integrated, sipc, l6 }` — the **on-SoC
+  integrated** WCN with SIPC, the UMW2631 ("l6") family. It does **not** map to
+  `g_marlin3lite_sdio_data` (`{ sdio, slp, m3lite }`). The earlier "Marlin3 Lite
+  SDIO" reading came from the firmware version string
+  (`Project Version:sc2355_marlin3_lite`), which is a *firmware* name and not
+  the boot transport. `get_cp_start_addr()` therefore returns
+  `INTEG_CP_START_ADDR`, not `CP_START_ADDR`.
+- **`unisoc,marlin3lite_sdio` would never probe.** `sdio1` (`sdio@201b0000`,
+  `sprd,name = "sdio_wifi"`) is `status = "disabled"` in the stock board DTB and
+  is not enabled by overlay 0; the only SDIO controller that is up is `sdio3`
+  (`sdio@201d0000`) and it is `sprd,name = "sdio_emmc"`. The
+  `…/201d0000.sdio/by-name/wcnmodem` path in `sprd,file-name` is a partition
+  label on the eMMC bus, not a WCN data transport.
+- **What the integrated path needs instead.** `reg = <0x00 0x87000000 0x00
+  0x200000 0x00 0x7c00a000 0x00 0x74>`: a 2 MiB reserved RAM window at
+  `0x87000000` (matching `/reserved-memory/wcn-mem@87000000`) plus a 0x74-byte
+  register block at `0x7c00a000`. The upload path is
+  `wcn_write_data_to_phy_addr()` → `wcn_mem_ram_vmap_nocache()` +
+  `memcpy_toio`, i.e. a **CPU-visible memory window write**, not SDIO block
+  writes. Control comes from `sprd,ctrl-reg/mask/value/rw-offset/type` tables
+  over five syscons (`aon_apb`, `pmu_apb`, `wcncp_aon_apb`, `wcncp_aon_ahb`,
+  `pub_apb`, `wcncp_btwf_ahb`), with `merlion-chip-en-gpios` = AP GPIO 0x76
+  (118), `merlion-rst-gpios` = AP GPIO 0x75 (117) and `xtal-26m-type-sel-gpios`
+  = AP GPIO 0xad (173). Supplies: `vddwcn` (LDO_VDDWCN), `dcxo1v8` (vddsim2),
+  `vddwifipa`. Wi-Fi then binds over SIPC via the child node
+  `sprd,sc2355-sipc-wifi` at `0x87380000` (2.5 MiB).
 
 ## Toolchain reality in this workspace
 
