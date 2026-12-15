@@ -3,13 +3,16 @@
  * Small compatibility header for the vendor FocalTech touch driver.
  *
  * The legacy of_get_named_gpio_flags() helper was removed together with
- * include/linux/of_gpio.h.  The C51 uses the UMS9230 AP GPIO controller whose
- * legacy GPIO base is 0, so the controller-local pin number in the first cell
- * is also the legacy GPIO number used by gpio_request()/gpio_to_irq().
+ * include/linux/of_gpio.h, and the old helper returned a controller-local
+ * number that callers treated as a global GPIO number.  The C51's AP GPIO
+ * chip uses a dynamic gpiochip base, so resolve the controller phandle back
+ * to the registered gpio_device and add its base.  This keeps the vendor
+ * driver's gpio_request()/gpio_to_irq() calls independent of probe order.
  */
 #ifndef _LINUX_OF_GPIO_H
 #define _LINUX_OF_GPIO_H
 
+#include <linux/gpio/driver.h>
 #include <linux/of.h>
 #include <linux/types.h>
 
@@ -28,6 +31,8 @@ static inline int of_get_named_gpio_flags(const struct device_node *np,
 					  enum of_gpio_flags *flags)
 {
 	struct of_phandle_args args;
+	struct gpio_device *gdev;
+	int gpio;
 	int ret;
 
 	ret = of_parse_phandle_with_args(np, propname, "#gpio-cells", index,
@@ -35,12 +40,22 @@ static inline int of_get_named_gpio_flags(const struct device_node *np,
 	if (ret)
 		return ret;
 
-	if (flags)
-		*flags = args.args[1];
+	if (!args.np)
+		return -ENOENT;
 
-	ret = args.args[0];
+	gdev = gpio_device_find_by_fwnode(of_fwnode_handle(args.np));
+	if (!gdev) {
+		of_node_put(args.np);
+		return -EPROBE_DEFER;
+	}
+
+	gpio = gpio_device_get_base(gdev) + args.args[0];
+	if (flags)
+		*flags = args.args_count > 1 ? args.args[1] : 0;
+
+	gpio_device_put(gdev);
 	of_node_put(args.np);
-	return ret;
+	return gpio;
 }
 
 #endif /* _LINUX_OF_GPIO_H */
