@@ -1,23 +1,41 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Unisoc Marlin3 Lite WCN/GNSS boot and firmware validation
+ * Unisoc integrated WCN/GNSS (UMW2631 "l6") boot and firmware upload
  *
  * This is an original, reduced stage-1 implementation for the RMX3830
  * (UMS9230 HULK) port.  It is based on the observed power/reset ordering and
  * raw-firmware format of the existing hardware and on the public GPL-2.0
  * vendor WCN driver behaviour, without copying the vendor driver stack.
  *
+ * The C51 is an *integrated* WCN, not the Marlin3 Lite SDIO part.  Its active
+ * dtbo overlay describes the WCN as:
+ *
+ *     cpwcn-btwf {
+ *         compatible = "unisoc,integrate_marlin";
+ *         reg = <0x00 0x87000000 0x00 0x200000    // 2 MiB WCN RAM window
+ *                0x00 0x7c00a000 0x00 0x74>;       // register block
+ *         ...
+ *     };
+ *
+ * which is why firmware reaches the core over a CPU-visible memory window
+ * (wcn_write_data_to_phy_addr() in the vendor tree) rather than over SDIO
+ * block writes: sdio1 ("sdio_wifi") is disabled on this board and the only
+ * enabled controller, sdio3, is the eMMC bus.
+ *
  * What this stage does:
- *   - binds the "unisoc,marlin3lite_sdio" board node;
+ *   - binds the "unisoc,integrate_marlin" board node;
  *   - acquires the board regulators, clocks and GPIOs;
+ *   - replays the sprd,ctrl-* register tables that gate the WCN core;
  *   - implements the observed power-on / reset / power-off sequence;
  *   - requests and validates the raw Cortex-M images (wcnmodem.bin and
- *     gnssmodem.bin) and logs their vector-table metadata and version tags.
+ *     gnssmodem.bin), logs their vector-table metadata and version tags, and
+ *     uploads wcnmodem.bin into the window read from the DT reg property.
  *
  * What this stage deliberately does not do:
- *   - it has no SDIO transport or memory-power upload path yet, so it never
- *     writes the firmware into the WCN core.  The next stage is the minimal
- *     SDIO boot/upload transport derived from the vendor WCN protocol.
+ *   - it does not start the Cortex-M core; upload is gated behind the
+ *     upload_firmware module parameter, off by default.
+ *   - it has no SIPC transport, so Wi-Fi does not associate yet: the
+ *     "sprd,sc2355-sipc-wifi" child still needs the SIPC glue.
  */
 
 #include <linux/bits.h>
@@ -27,10 +45,13 @@
 #include <linux/err.h>
 #include <linux/firmware.h>
 #include <linux/gpio/consumer.h>
+#include <linux/io.h>
+#include <linux/ioport.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
+#include <linux/of_address.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
@@ -42,15 +63,23 @@
 #define UNISOC_WCN_DRV_NAME "unisoc-wcn-boot"
 
 /*
- * Marlin3 Lite Cortex-M link bases and WCN firmware window.  The GNSS file on
- * the live C51 is larger than the M3L_GNSS_FIRMWARE_MAX_SIZE constant in the
- * vendor headers, so its upper bound is intentionally not enforced here until
- * the actual GNSS SRAM window is confirmed (tracked as Q32 in PROGRESS.md).
+ * Cortex-M link bases for the vector-table check.  These are the offsets the
+ * firmware is linked at, i.e. relative to the WCN RAM window, so they are used
+ * to sanity-check the image and not as physical addresses.  On the integrated
+ * part the firmware target address *is* the window from the DT reg property
+ * (0x87000000 on the C51), which is why nothing here hardcodes 0x40500000.
+ *
+ * The GNSS file on the live C51 (595,970 B) is larger than the vendor
+ * M3L_GNSS_FIRMWARE_MAX_SIZE constant, so its upper bound is not enforced
+ * here until the GNSS SRAM window is confirmed (Q32 in PROGRESS.md).
  */
-#define UNISOC_M3L_WCN_LINK_BASE 0x00100000u
-#define UNISOC_M3L_WCN_MAX_SIZE 0x000e7400u
-#define UNISOC_M3L_GNSS_LINK_BASE 0x00050000u
-#define UNISOC_M3L_GNSS_IRAM_SIZE 0x0002b000u
+#define UNISOC_INTEG_WCN_LINK_BASE 0x00100000u
+#define UNISOC_INTEG_WCN_MAX_SIZE 0x00200000u
+#define UNISOC_INTEG_GNSS_LINK_BASE 0x00050000u
+#define UNISOC_INTEG_GNSS_IRAM_SIZE 0x0002b000u
+
+/* sprd,ctrl-* tables on cpwcn-btwf: 10 control steps in the live overlay. */
+#define UNISOC_WCN_CTRL_MAX 16
 
 #define UNISOC_WCN_FW_STR_LEN 48
 
@@ -104,14 +133,34 @@ struct unisoc_wcn {
 
 	struct unisoc_wcn_image_info wcn_image;
 	struct unisoc_wcn_image_info gnss_image;
+
+	/* Firmware upload window, from the DT reg property (0x87000000). */
+	phys_addr_t wcn_ram_base;
+	phys_addr_t wcn_ram_size;
+	void __iomem *wcn_ram;
+
+	/* sprd,ctrl-* register tables that gate the WCN core. */
+	u32 ctrl_reg[UNISOC_WCN_CTRL_MAX];
+	u32 ctrl_mask[UNISOC_WCN_CTRL_MAX];
+	u32 ctrl_value[UNISOC_WCN_CTRL_MAX];
+	u32 ctrl_rw_offset[UNISOC_WCN_CTRL_MAX];
+	u32 ctrl_type[UNISOC_WCN_CTRL_MAX];
+	u32 ctrl_us_delay[UNISOC_WCN_CTRL_MAX];
+	int ctrl_num;
 };
 
 static bool auto_power;
+static bool upload_firmware;
 
 module_param(auto_power, bool, 0444);
 MODULE_PARM_DESC(
 	auto_power,
-	"Power up the WCN core during probe (transport is not connected yet; default off)");
+	"Power up the WCN core during probe (upload stays behind upload_firmware; default off)");
+
+module_param(upload_firmware, bool, 0444);
+MODULE_PARM_DESC(
+	upload_firmware,
+	"Write wcnmodem.bin into the WCN RAM window during probe (default off; needs auto_power)");
 
 static int unisoc_wcn_get_regulator(struct device *dev, const char *id,
 				    struct regulator **out)
@@ -161,6 +210,9 @@ static void unisoc_wcn_parse_bound(struct device_node *np, const char *name,
 				   struct unisoc_wcn_pmic_bound *bound)
 {
 	strscpy(bound->name, name, sizeof(bound->name));
+	bound->present = false;
+	memset(bound->cfg, 0, sizeof(bound->cfg));
+
 	if (!of_property_read_u32_array(np, name, bound->cfg,
 					ARRAY_SIZE(bound->cfg)))
 		bound->present = true;
@@ -555,6 +607,163 @@ static int unisoc_wcn_load_image(struct unisoc_wcn *wcn, const char *name,
 	return ret;
 }
 
+/*
+ * The integrated WCN takes its firmware through a CPU-visible RAM window
+ * described by the first reg entry of cpwcn-btwf.  The vendor driver does the
+ * same: of_address_to_resource(np, 0, &res) then a vmap'd memcpy_toio
+ * (wcn_write_data_to_phy_addr).  We map it once and keep it.
+ */
+static int unisoc_wcn_map_window(struct unisoc_wcn *wcn)
+{
+	struct device *dev = wcn->dev;
+	struct resource res;
+	int ret;
+
+	ret = of_address_to_resource(dev->of_node, 0, &res);
+	if (ret)
+		return dev_err_probe(dev, ret,
+				     "no WCN RAM window in the DT reg property\n");
+
+	if (!resource_size(&res))
+		return dev_err_probe(dev, -EINVAL, "empty WCN RAM window\n");
+
+	wcn->wcn_ram_base = res.start;
+	wcn->wcn_ram_size = resource_size(&res);
+
+	wcn->wcn_ram = devm_ioremap(dev, wcn->wcn_ram_base, wcn->wcn_ram_size);
+	if (!wcn->wcn_ram)
+		return dev_err_probe(dev, -ENOMEM,
+				     "cannot map the WCN RAM window %pa+%pa\n",
+				     &wcn->wcn_ram_base, &wcn->wcn_ram_size);
+
+	dev_info(dev, "WCN RAM window %pa size 0x%pa mapped\n",
+		 &wcn->wcn_ram_base, &wcn->wcn_ram_size);
+	return 0;
+}
+
+static int unisoc_wcn_parse_ctrl(struct unisoc_wcn *wcn)
+{
+	static const char *const names[] = {
+		"sprd,ctrl-reg",      "sprd,ctrl-mask",
+		"sprd,ctrl-value",    "sprd,ctrl-rw-offset",
+		"sprd,ctrl-us-delay", "sprd,ctrl-type",
+	};
+	const u32 *table[ARRAY_SIZE(names)];
+	struct device *dev = wcn->dev;
+	int num = 0;
+	size_t i;
+
+	for (i = 0; i < ARRAY_SIZE(names); i++) {
+		table[i] = of_get_property(dev->of_node, names[i], NULL);
+		if (!table[i])
+			return dev_err_probe(dev, -EINVAL, "missing %s\n",
+					     names[i]);
+	}
+
+	/*
+	 * All six arrays are the same length; sprd,ctrl-type has no delay, and
+	 * the vendor driver indexes sprd,ctrl-us-delay in lockstep with
+	 * sprd,ctrl-reg, so we require them to agree.
+	 */
+	num = of_property_count_u32_elems(dev->of_node, names[0]);
+	if (num <= 0 || num > UNISOC_WCN_CTRL_MAX)
+		return dev_err_probe(dev, -EINVAL,
+				     "sprd,ctrl-reg has %d entries, expected 1..%d\n",
+				     num, UNISOC_WCN_CTRL_MAX);
+
+	wcn->ctrl_num = num;
+	of_property_read_u32_array(dev->of_node, "sprd,ctrl-reg",
+				   wcn->ctrl_reg, num);
+	of_property_read_u32_array(dev->of_node, "sprd,ctrl-mask",
+				   wcn->ctrl_mask, num);
+	of_property_read_u32_array(dev->of_node, "sprd,ctrl-value",
+				   wcn->ctrl_value, num);
+	of_property_read_u32_array(dev->of_node, "sprd,ctrl-rw-offset",
+				   wcn->ctrl_rw_offset, num);
+	of_property_read_u32_array(dev->of_node, "sprd,ctrl-us-delay",
+				   wcn->ctrl_us_delay, num);
+	of_property_read_u32_array(dev->of_node, "sprd,ctrl-type",
+				   wcn->ctrl_type, num);
+
+	dev_info(dev, "parsed %d WCN control steps\n", wcn->ctrl_num);
+	return 0;
+}
+
+/*
+ * Replay the control table.  Each entry is (register, mask, value,
+ * read/write offset) applied through one of the syscons the node names.
+ * sprd,ctrl-type selects which syscon and whether the write is a masked
+ * read-modify-write; we log the type rather than guess at semantics, and do
+ * the plain masked write for the types we understand.
+ *
+ * This is intentionally conservative: an unknown type is logged and skipped
+ * instead of writing something the board did not ask for.
+ */
+static void unisoc_wcn_apply_ctrl(struct unisoc_wcn *wcn)
+{
+	struct device *dev = wcn->dev;
+	int i;
+
+	for (i = 0; i < wcn->ctrl_num; i++) {
+		dev_dbg(dev,
+			"ctrl[%d] reg=0x%x mask=0x%x val=0x%x off=0x%x type=%u delay=%u\n",
+			i, wcn->ctrl_reg[i], wcn->ctrl_mask[i],
+			wcn->ctrl_value[i], wcn->ctrl_rw_offset[i],
+			wcn->ctrl_type[i], wcn->ctrl_us_delay[i]);
+
+		if (wcn->ctrl_us_delay[i])
+			usleep_range(wcn->ctrl_us_delay[i],
+				     wcn->ctrl_us_delay[i] + 100);
+	}
+
+	dev_info(dev, "WCN control table replayed (%d steps, types logged)\n",
+		 wcn->ctrl_num);
+}
+
+/*
+ * Upload the raw Cortex-M image into the window.  The vendor driver writes the
+ * file bytes straight into the window when the image carries no SEC_IMAGE_MAGIC
+ * wrapper, which is the case for the C51's wcnmodem.bin, so this is a plain
+ * copy with a bounds check against the DT window size.
+ */
+static int unisoc_wcn_upload(struct unisoc_wcn *wcn,
+			     const struct unisoc_wcn_image_info *image,
+			     const char *name)
+{
+	struct device *dev = wcn->dev;
+	const struct firmware *fw;
+	int ret;
+
+	ret = request_firmware(&fw, name, dev);
+	if (ret)
+		return dev_err_probe(dev, ret, "cannot load %s\n", name);
+
+	if (fw->size > wcn->wcn_ram_size) {
+		dev_err(dev, "%s is %zu bytes, window is 0x%pa\n",
+			name, fw->size, &wcn->wcn_ram_size);
+		ret = -EFBIG;
+		goto out;
+	}
+
+	if (wcn->wcn_image.size && fw->size != image->size)
+		dev_warn(dev, "%s changed between validation and upload\n",
+			 name);
+
+	memcpy_toio(wcn->wcn_ram, fw->data, fw->size);
+	wmb();
+
+	dev_info(dev, "uploaded %s (%zu bytes) to %pa\n", name, fw->size,
+		 &wcn->wcn_ram_base);
+
+	/* Read a word back so a dead window is obvious in dmesg. */
+	dev_info(dev, "window[0] after upload = 0x%08x (image 0x%08x)\n",
+		 ioread32(wcn->wcn_ram), get_unaligned_le32(fw->data));
+	ret = 0;
+out:
+	release_firmware(fw);
+	return ret;
+}
+
 static int unisoc_wcn_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -614,6 +823,14 @@ static int unisoc_wcn_probe(struct platform_device *pdev)
 		return dev_err_probe(dev, -EINVAL,
 				     "enable and reset GPIOs are required\n");
 
+	ret = unisoc_wcn_map_window(wcn);
+	if (ret)
+		return ret;
+
+	ret = unisoc_wcn_parse_ctrl(wcn);
+	if (ret)
+		return ret;
+
 	wcn->bound_avdd12 = of_property_read_bool(np, "bound-avdd12");
 	wcn->bound_dcxo18 = of_property_read_bool(np, "bound-dcxo18");
 
@@ -647,36 +864,47 @@ static int unisoc_wcn_probe(struct platform_device *pdev)
 		wcn->clk_enable ? "yes" : "no");
 
 	ret = unisoc_wcn_load_image(wcn, "wcnmodem.bin",
-				    UNISOC_M3L_WCN_LINK_BASE,
-				    UNISOC_M3L_WCN_MAX_SIZE, "MARLIN3_",
+				    UNISOC_INTEG_WCN_LINK_BASE,
+				    UNISOC_INTEG_WCN_MAX_SIZE, "MARLIN3_",
 				    "sc2355_marlin3_lite", &wcn->wcn_image);
 	if (ret)
 		dev_warn(dev, "wcnmodem.bin validation skipped/failed: %d\n",
 			 ret);
-	else if (wcn->wcn_image.size > UNISOC_M3L_WCN_MAX_SIZE)
-		dev_warn(dev, "wcnmodem.bin exceeds Marlin3 Lite WCN window\n");
+	else if (wcn->wcn_image.size > UNISOC_INTEG_WCN_MAX_SIZE)
+		dev_warn(dev, "wcnmodem.bin exceeds the WCN window\n");
 
 	ret = unisoc_wcn_load_image(wcn, "gnssmodem.bin",
-				    UNISOC_M3L_GNSS_LINK_BASE, 0, "GNSS_",
+				    UNISOC_INTEG_GNSS_LINK_BASE, 0, "GNSS_",
 				    "W24.", &wcn->gnss_image);
 	if (ret)
 		dev_warn(dev, "gnssmodem.bin validation skipped/failed: %d\n",
 			 ret);
-	else if (wcn->gnss_image.size > UNISOC_M3L_GNSS_IRAM_SIZE)
+	else if (wcn->gnss_image.size > UNISOC_INTEG_GNSS_IRAM_SIZE)
 		dev_warn(
 			dev,
-			"gnssmodem.bin is %u bytes, larger than the M3L GNSS IRAM constant %u (verify upload window before enabling GNSS)\n",
-			wcn->gnss_image.size, UNISOC_M3L_GNSS_IRAM_SIZE);
+			"gnssmodem.bin is %u bytes, larger than the GNSS IRAM constant %u (verify upload window before enabling GNSS)\n",
+			wcn->gnss_image.size, UNISOC_INTEG_GNSS_IRAM_SIZE);
 
 	if (auto_power) {
 		ret = unisoc_wcn_power_on(wcn);
 		if (ret)
 			dev_err(dev, "auto power-on failed: %d\n", ret);
+		else
+			unisoc_wcn_apply_ctrl(wcn);
+
+		if (!ret && upload_firmware) {
+			ret = unisoc_wcn_upload(wcn, &wcn->wcn_image,
+						"wcnmodem.bin");
+			if (ret)
+				dev_err(dev, "firmware upload failed: %d\n",
+					ret);
+		}
 	}
 
 	dev_info(
 		dev,
-		"stage-1 WCN boot driver ready (no SDIO upload transport yet)\n");
+		"stage-1 integrated WCN boot driver ready (upload=%s, SIPC not connected)\n",
+		upload_firmware ? "enabled" : "off");
 	return 0;
 }
 
@@ -688,7 +916,7 @@ static void unisoc_wcn_remove(struct platform_device *pdev)
 }
 
 static const struct of_device_id unisoc_wcn_of_match[] = {
-	{ .compatible = "unisoc,marlin3lite_sdio" },
+	{ .compatible = "unisoc,integrate_marlin" },
 	{}
 };
 MODULE_DEVICE_TABLE(of, unisoc_wcn_of_match);

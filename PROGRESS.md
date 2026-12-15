@@ -70,7 +70,7 @@ evidence changes.
 | Input (keys/vibrator) | 55 | **WIP** | `gpio-keys` uses the stock HULK mapping (power PMIC EIC1, vol-up EIC4, vol-down AP GPIO124); `sc27xx-vibra` enabled; both compile; no key event or vibration observed |
 | Touch | 35 | **WIP** | live FT8057P on SPI3 (SPI3 controller now enabled), IRQ AP GPIO 144, reset AP GPIO 146 (AP GPIO/pinctrl now enabled); vendor FTS driver ported and build-green on `rmx3830/touch-live-wip`; probe/touch events untested; legacy GPIO shim now resolves the dynamic gpiochip base |
 | Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
-| Modem / camera / WiFi / GPU | 2 | **WIP** | Vendor RE started on the closed Marlin3 Lite WCN/GNSS stack: raw Cortex-M firmware parsed, version/source-string maps recovered, unstripped vendor modules copied read-only; first clean-room stage-1 7.1 WCN boot/firmware-validation source exists locally, but there is no board node or SDIO upload transport yet. Camera/modem/ISP are still unstarted; 5.15 GKI modules still cannot load on 7.1. |
+| Modem / camera / WiFi / GPU | 8 | **WIP** | The C51's WCN is **`unisoc,integrate_marlin`** (on-SoC integrated, SIPC, UMW2631 "l6"), read from the active dtbo overlay — not the Marlin3 Lite SDIO part the earlier analysis assumed. Firmware reaches it through a 2 MiB CPU-visible window at `0x87000000`, not SDIO. `unisoc_wcn_boot` now binds that compatible, maps the window from `reg[0]`, parses and replays the `sprd,ctrl-*` table, and can upload `wcnmodem.bin` behind two off-by-default module parameters; the `wcn@87000000` DT node exists but is `status = "disabled"` and the driver is not CI-built yet. SIPC transport is still missing, so Wi-Fi does not associate. Camera/modem/ISP unstarted; 5.15 GKI modules still cannot load on 7.1. |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
 
 ---
@@ -107,15 +107,23 @@ than a copy of the 5.15 vendor stack.
 
 ### Limits / WIP
 
-- Not compile-tested yet: no branch push/CI run in this session.  The patch
-  applies cleanly to the pinned fork's `drivers/misc/Kconfig`/`Makefile`, the
-  C file is clang-format clean, and `git diff --check` is clean, but no object
-  has been built.
-- No board DTS node yet, so the driver has nothing to bind on the C51; no
-  SDIO upload/transport, memory-power or BT/Wi-Fi/GNSS protocol layer yet.
+- Not compile-tested yet: no branch push/CI run for this change.  The patch
+  applies cleanly to the pinned fork's `drivers/misc/Kconfig`/`Makefile` and
+  the board DTS builds to a DTB with `dtc` with no new warnings, but no kernel
+  object has been built.
+- **Transport corrected (2026-12-15).** The board is `unisoc,integrate_marlin`
+  (integrated WCN over SIPC), not `marlin3lite_sdio`. The driver binds the real
+  compatible, maps the 2 MiB window from the node's `reg[0]`, and parses the
+  `sprd,ctrl-*` table. The `wcn@87000000` node exists but is
+  `status = "disabled"`; the window and the SIPC pool are already reserved by
+  the base SoC dtsi (`btwf@87000000`, `smem@87240000`).
+- The control table is parsed, validated and logged but **not yet written**:
+  the six syscons it steps through are not described in the fork's DTS, so
+  writing through them would be guesswork.
+- No SIPC transport, so Wi-Fi does not associate even with upload enabled.
 - Hardware is untouched; no packages, no publishes, no device commands.
-- Q32 (`gnssmodem.bin` larger than the M3L GNSS IRAM constant) is still open;
-  the driver only warns and does not enforce a GNSS maximum.
+- Q32 (`gnssmodem.bin` larger than the vendor GNSS IRAM constant) is still
+  open; the driver only warns and does not enforce a GNSS maximum.
 
 ### Next actions
 
