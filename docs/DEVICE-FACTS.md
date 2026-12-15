@@ -631,7 +631,7 @@ control charging.
   `lcd_name=` registration gate.  The vendor DRM panel-notifier block was
   already disabled in the source; no 7.1 replacement is needed for probe.
   Auto-upgrade and pinctrl are disabled for the first bring-up.
-- **Build evidence.** CI runs `49528373045`, `49530197875` and the controller-enabled `49534663828` (`f6b4829`) compiled `focaltech_core.o`,
+- **Build evidence.** CI runs `49528373045`, `49530197875`, the controller-enabled `49534663828` (`f6b4829`) and the base-fix `49537634556` (`10b16c3`) compiled `focaltech_core.o`,
   `focaltech_spi_v2.o`, `focaltech_esdcheck.o`, `focaltech_ex_fun.o`,
   `focaltech_ex_mode.o`, `focaltech_flash_spi.o`, `focaltech_gesture.o`,
   `focaltech_point_report_check.o`, `focaltech_test.o`,
@@ -642,11 +642,13 @@ control charging.
   and `CONFIG_SPI_SPRD=y`, and builds `pinctrl-sprd-ums9230.o`, `gpio-sprd.o`
   and `spi-sprd.o`; without these the SPI3 bus and AP GPIO IRQ/reset pins
   could not exist.
-- **Risk to verify first.** The driver still uses legacy
-  `gpio_request()`/`gpio_to_irq()`; the shim returns the controller-local
-  pin number and assumes the UMS9230 AP GPIO legacy base is 0.  If probe
-  fails at GPIO/IRQ, check `/sys/kernel/debug/gpio` and the AP GPIO chip
-  base before changing anything else.
+- **GPIO shim.** The driver still uses legacy `gpio_request()`/`gpio_to_irq()`.
+  The compatibility shim resolves the DT GPIO phandle with
+  `gpio_device_find_by_fwnode()`, adds `gpio_device_get_base()` (the AP GPIO
+  driver uses a dynamic base) and returns `-EPROBE_DEFER` if the controller is
+  not registered yet.  If probe fails at GPIO/IRQ, check
+  `/sys/kernel/debug/gpio` and the AP GPIO chip base before changing anything
+  else.
 
 ### Charger driver port (build-verified 2026-12-15)
 
@@ -672,10 +674,10 @@ control charging.
   `out/charger-test/kernel-test-charger-rmx3830.zip` (sha256 `aa0146ee…`,
   37,892,772 B).  No charger probe, register read or charge cycle has been
   observed on hardware.
-- **Combined test.** `rmx3830/full-live-wip` @ `8bbbb37`, CI `49534598345`
+- **Combined test.** `rmx3830/full-live-wip` @ `3a36f77`, CI `49537675654`
   green (8m1s), combines both drivers and nodes on the panel/audio/thermal
   line.  Local package `out/full-live-test/kernel-test-full-live-rmx3830.zip`
-  (sha256 `b6b52898…`, 37,957,793 B).
+  (sha256 `8ff48fc3…`, 37,958,057 B).
 
 ## Toolchain reality in this workspace
 
