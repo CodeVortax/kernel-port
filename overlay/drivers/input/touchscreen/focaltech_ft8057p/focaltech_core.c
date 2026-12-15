@@ -181,7 +181,9 @@ void fts_irq_enable(void)
 	struct irq_desc *desc = irq_to_desc(fts_data->irq);
 
     FTS_FUNC_ENTER();
-	FTS_DEBUG("irq_depth:%d\n, irq_status:%d\n", desc->depth);
+	if (!desc)
+		return;
+	FTS_DEBUG("irq_depth:%d\n", desc->depth);
     spin_lock_irqsave(&fts_data->irq_lock, irqflags);
 
     if ((desc->depth == 1) || (fts_data->irq_disabled)) {
