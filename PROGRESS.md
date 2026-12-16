@@ -110,16 +110,23 @@ node are still disabled); no hardware was touched.
 - `git diff --check` clean. No local build (Termux has no cross toolchain);
   push triggers the overlay CI build, then hardware testing still requires a
   user-flashed local DT overlay with `broken-cd` as documented in Q38.
-- Pushed `rmx3830/re-wcn` to `origin` (no handoff ZIP regeneration).
+- Pushed `rmx3830/re-wcn` to `origin` and removed the handoff ZIP from
+  scope (it remains the pre-integration stage-1 package).
+- **CI status:** push-triggered run `49798598547` failed in the
+  `Fetch fork at pinned SHA` step before applying the overlay (Codeberg
+  connection reset/HTTP 503, exit 128); a rerun got past the failure and was
+  still stuck in the same fetch step with no compiler result as of
+  13:03 UTC.
 
 ### Limits / open
 
 - Q37 stub works on current 7.1 but remains an upstream-quality cleanup;
   Q38 card detect/rescan and skipped vendor pre-start steps; Q39/Q40 CALI
   delay/`0x108d4c`; Q41 `sdhci-sprd` 840-byte/SDR support; Q42 GPIO polarity.
-- Next: check the CI compile result; fix any kernel-build errors; build a
-  local test overlay enabling the WCN node + `sdio1` with `broken-cd`, then
-  run the user hardware steps one gate at a time with GNSS disabled.
+- Next: obtain a successful CI run once the pinned fork fetch succeeds; fix
+  any kernel-build errors; build a local test overlay enabling the WCN node +
+  `sdio1` with `broken-cd`, then run the user hardware steps one gate at a
+  time with GNSS disabled.
 
 ---
 
