@@ -732,6 +732,19 @@ control charging.
   e.g. WCN `sdiom_cp.c` around `0x1072d2..0x107f64`, `scheduler.c` around
   `0x172b06..0x1730ba`; GNSS `BBController.c` around `0x59804..0x5bc54`.
   These ranges are entry-to-next-entry estimates, not exact function sizes.
+- **Source-file map (2026-12-16).** `cortexm_fw.py files --suffix .c
+  --suffix .h` groups the embedded source-file strings by code range.  WCN:
+  11 files, `sdiom_cp.c` `0x107150..0x107fc4` (21 refs), `scheduler.c`
+  `0x172be0..0x17386a` (18), `vdev_txrx.c` `0x135620..0x136f7c` (10),
+  `marlin_fm_ctrl.c` `0x1e256a..0x1e2956` (10), plus `receive.c`,
+  `qmu_tx.c`, `cmd_tx.c`, `wifi_scan.c`, `mcc.c`, `wifi_pm_arbitrary.c` and
+  `machw_rx_dscr_if.h`.  GNSS: 14 files, `BBController.c`
+  `0x59232..0x5c306` (29 refs), `AEController.c` `0x5705c..0x591a2` (28),
+  `AEScheduler.c` `0x635d4..0x643a2` (12), `TEController.c`
+  `0x6efc2..0x717be` (11), plus `BBIntService.c`, `Anti_Interference.c`,
+  `TEMonitor.c`, `A2TController.c`, `MeasExtractor.c`, `TEAcqCtrl.c`,
+  `SWTrackingLoop.c`, `Profile2D.c`, `ViterbiController.c` and
+  `BBMacros.h`.
 - **Initial string/xref map.** `python3 scripts/re/cortexm_fw.py xrefs ...`
   recovered 136 unique printable strings / 355 candidate LDR-literal refs in
   `wcnmodem.bin`, including `sdiom_cp.c`, `scheduler.c`, `vdev_txrx.c`,

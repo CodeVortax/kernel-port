@@ -161,6 +161,53 @@ def scan_branch_targets(md: Cs, data: bytes, base: int) -> list[tuple[int, int]]
     return pairs
 
 
+def cmd_files(args) -> int:
+    data = load_image(args.file)
+    base = infer_base(parse_vectors(data), args.base)
+    md = make_disassembler()
+    slots = make_string_slot_map(data, base)
+    refs = scan_ldr_string_refs(md, data, base, slots)
+
+    grouped: dict[str, list[int]] = {}
+    for ref in refs:
+        text = ref["string"]
+        if args.suffix and not text.endswith(tuple(args.suffix)):
+            continue
+        grouped.setdefault(text, []).append(int(ref["code"], 16))
+
+    rows = []
+    for text, addrs in grouped.items():
+        rows.append({
+            "name": text,
+            "first": min(addrs),
+            "last": max(addrs),
+            "refs": len(addrs),
+        })
+    rows.sort(key=lambda r: (r["first"], r["name"]))
+
+    print(f"source-file strings: {len(rows)} (base 0x{base:08x})")
+    for row in rows:
+        print(f"  0x{row['first']:08x}..0x{row['last']:08x} "
+              f"refs={row['refs']:>3d}  {row['name']}")
+
+    if args.json:
+        with open(args.json, "w") as fh:
+            json.dump({
+                "file": args.file,
+                "base": f"0x{base:08x}",
+                "files": [
+                    {
+                        "name": r["name"],
+                        "first": f"0x{r['first']:08x}",
+                        "last": f"0x{r['last']:08x}",
+                        "refs": r["refs"],
+                    }
+                    for r in rows
+                ],
+            }, fh, indent=2)
+    return 0
+
+
 def cmd_find(args) -> int:
     data = load_image(args.file)
     base = infer_base(parse_vectors(data), args.base)
@@ -440,6 +487,14 @@ def main() -> int:
     funcs.add_argument("--max-functions", type=int, default=30)
     funcs.add_argument("--json", help="write the function map as JSON")
     funcs.set_defaults(func=cmd_functions)
+
+    files = sub.add_parser("files", help="group source-file strings by code range")
+    files.add_argument("file")
+    files.add_argument("--base", default="auto")
+    files.add_argument("--suffix", action="append",
+                       help="only names ending with this suffix (repeatable)")
+    files.add_argument("--json", help="write the source-file map as JSON")
+    files.set_defaults(func=cmd_files)
 
     args = parser.parse_args()
     return args.func(args)
