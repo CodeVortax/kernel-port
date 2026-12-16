@@ -568,9 +568,8 @@
  * 6H10 board and is not evidence for this phone.
  *
  * Keep both the WCN node and sdio1 disabled until the SDIO boot/upload
- * transport exists and has been reviewed: the stage-1 driver only validates
- * firmware and implements the vendor power/reset sequence, behind the
- * off-by-default auto_power parameter.
+ * transport has been tested on hardware: the driver has the polled transport
+ * and GNSS readback probe behind off-by-default module parameters.
  */
 &sdio1 {
 	status = "disabled";

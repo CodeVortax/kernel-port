@@ -2,7 +2,7 @@
 /*
  * Unisoc Marlin3 Lite WCN/GNSS boot and firmware validation
  *
- * This is an original, reduced stage-1 implementation for the RMX3830
+ * This is an original, reduced boot-transport implementation for the RMX3830
  * (UMS9230 HULK) port.  It is based on the live C51 DT, the raw-firmware
  * format and the public GPL-2.0 vendor WCN driver behaviour, without copying
  * the vendor driver stack.
@@ -19,15 +19,16 @@
  *   - requests and validates the raw Cortex-M images (wcnmodem.bin and
  *     gnssmodem.bin) and logs their vector-table metadata and version tags.
  *
- * Stage 2 (this file) adds a minimal, polled SDIO boot transport for sdio1:
- *   - system-address window set through function-0 FBR 0x15c..0x15f;
- *   - func-1 CMD53 data window (address 0x0f) for reads and writes;
- *   - WCN image upload to system 0x40500000, Cortex-M reset release, the
- *     CALI handshake and the ready poll at system 0x405e73b0.
+ *   - options: polled SDIO boot transport for sdio1: system-address window
+ *     set through function-0 FBR 0x15c..0x15f, func-1 CMD53 data window
+ *     (address 0x0f), WCN image upload to system 0x40500000, Cortex-M reset
+ *     release, the CALI handshake and the ready poll at 0x405e73b0;
+ *   - an optional guarded GNSS power-domain open/readback probe (no GNSS
+ *     upload or start).
  * Every hardware-touching step is behind its own module parameter that
  * defaults to off, and logs what it would do when disabled.
  *
- * What this stage deliberately does not do:
+ * What this driver deliberately does not do:
  *   - no packet mode, no slave interrupt, no PM/sleep, no SIPC;
  *   - no GNSS upload or start (Q32 is unresolved);
  *   - no Wi-Fi/BT/FM.
@@ -39,6 +40,7 @@
 #include <linux/delay.h>
 #include <linux/device.h>
 #include <linux/err.h>
+#include <linux/errno.h>
 #include <linux/firmware.h>
 #include <linux/gpio/consumer.h>
 #include <linux/kernel.h>
@@ -94,6 +96,10 @@
 #define WCN_M3L_CHIPID_REG 0x4083c208u /* M3L_CHIPID_REG */
 #define WCN_AON_APB_CHIP_SLP_REG (0x4083c000u + 0x000c)
 #define WCN_AON_APB_PD_GNSS_CFG4 (0x4083c000u + 0x00c8)
+#define WCN_AON_FORCE_DEEP_SLEEP BIT(3)
+#define WCN_AON_GNSS_SS_PWRON_FINISH BIT(12)
+#define WCN_AON_GNSS_PWR_FINISH BIT(13)
+#define WCN_M3L_GNSS_CP_START_ADDR 0x40a50000u /* M3L_GNSS_CP_START_ADDR */
 #define WCN_SYNC_IN_PROGRESS 0xf0f0f0f0u
 #define WCN_SYNC_CALI_WAITING 0xf0f0f0f1u
 #define WCN_SYNC_CALI_WRITE_DONE 0xf0f0f0f2u
@@ -171,6 +177,7 @@ struct unisoc_wcn {
 static bool auto_power;
 static bool sdio_transport;
 static bool sdio_readback;
+static bool gnss_readback;
 static bool upload_firmware;
 static bool start_core;
 
@@ -185,6 +192,10 @@ module_param(sdio_readback, bool, 0444);
 MODULE_PARM_DESC(
 	sdio_readback,
 	"After SDIO is up, read (never write) chip-id/reset/sleep/sync registers and the WCN window head (default off)");
+module_param(gnss_readback, bool, 0444);
+MODULE_PARM_DESC(
+	gnss_readback,
+	"Open the GNSS power domain via PD_GNSS_SS_AON_CFG4 and read GNSS window probe points; no GNSS upload/start (default off)");
 module_param(upload_firmware, bool, 0444);
 MODULE_PARM_DESC(
 	upload_firmware,
@@ -805,7 +816,90 @@ static void unisoc_wcn_do_readback(struct unisoc_wcn *wcn)
 		dev_info(wcn->dev, "readback 0x%08x: %*ph\n",
 			 WCN_M3L_CP_START_ADDR, (int)sizeof(head), head);
 	dev_info(wcn->dev,
-		 "GNSS windows are not read here: the GNSS power domain must be opened first (vendor gnss_powerdomain_open() writes PD_GNSS_SS_AON_CFG4); see Q32 notes\n");
+		 "GNSS windows are not read here: enable gnss_readback to open the GNSS power domain first (vendor gnss_powerdomain_open() writes PD_GNSS_SS_AON_CFG4); see Q32 notes\n");
+}
+
+/*
+ * Open the GNSS power domain as vendor gnss_powerdomain_open() does: clear
+ * FORCE_DEEP_SLEEP in PD_GNSS_SS_AON_CFG4, then poll CHIP_SLP bits 12/13 up
+ * to 3 times at 3..6 ms.  Unlike the vendor path, fail if the domain does not
+ * report power-up so we never read GNSS windows while still gated.
+ */
+static int unisoc_wcn_gnss_open_domain(struct unisoc_wcn *wcn)
+{
+	u32 v;
+	int i, ret;
+
+	ret = unisoc_wcn_readl(wcn, WCN_AON_APB_PD_GNSS_CFG4, &v);
+	if (ret)
+		return ret;
+	dev_info(wcn->dev, "GNSS PD_GNSS_SS_AON_CFG4 before: 0x%08x\n", v);
+	v &= ~WCN_AON_FORCE_DEEP_SLEEP;
+	ret = unisoc_wcn_writel(wcn, WCN_AON_APB_PD_GNSS_CFG4, v);
+	if (ret)
+		return ret;
+
+	for (i = 0; i < 3; i++) {
+		usleep_range(3000, 6000);
+		ret = unisoc_wcn_readl(wcn, WCN_AON_APB_CHIP_SLP_REG, &v);
+		if (ret)
+			return ret;
+		dev_info(wcn->dev, "GNSS power-up poll %d: CHIP_SLP 0x%08x\n",
+			 i, v);
+		if (v & (WCN_AON_GNSS_SS_PWRON_FINISH |
+			 WCN_AON_GNSS_PWR_FINISH))
+			return 0;
+	}
+	dev_err(wcn->dev,
+		"GNSS domain did not report power-up after 3 polls (CHIP_SLP 0x%08x)\n",
+		v);
+	return -ETIMEDOUT;
+}
+
+/* Standalone Q32 probe: no GNSS upload, reset or start. */
+static void unisoc_wcn_do_gnss_readback(struct unisoc_wcn *wcn)
+{
+	static const struct {
+		u32 offset;
+		const char *where;
+	} probes[] = {
+		{ 0x00000, "image start (SP/reset vectors in file)" },
+		{ 0x2b000, "first M3L_GNSS_FIRMWARE_MAX_SIZE boundary" },
+		{ 0x30000, "end of inferred zero gap" },
+		{ 0x53fc0, "Thumb code block in file layout" },
+		{ 0x60000, "end of second inferred segment" },
+		{ 0x88000, "start of printable-ASCII tail" },
+		{ 0x917f0, "near end of file (16 bytes, file ends at 0x91802)" },
+	};
+	u8 buf[16];
+	size_t i;
+	int ret;
+
+	dev_info(wcn->dev,
+		 "GNSS readback: opening GNSS power domain (writes PD_GNSS_SS_AON_CFG4)\n");
+	ret = unisoc_wcn_gnss_open_domain(wcn);
+	if (ret)
+		return;
+
+	for (i = 0; i < ARRAY_SIZE(probes); i++) {
+		ret = unisoc_wcn_dt_read(wcn,
+					 WCN_M3L_GNSS_CP_START_ADDR +
+						 probes[i].offset,
+					 buf, sizeof(buf));
+		if (ret) {
+			dev_err(wcn->dev,
+				"GNSS read +0x%05x failed: %d (stopping probe)\n",
+				probes[i].offset, ret);
+			return;
+		}
+		dev_info(wcn->dev,
+			 "GNSS +0x%05x (0x%08x): %*ph  %s\n",
+			 probes[i].offset,
+			 WCN_M3L_GNSS_CP_START_ADDR + probes[i].offset,
+			 (int)sizeof(buf), buf, probes[i].where);
+	}
+	dev_info(wcn->dev,
+		 "GNSS window probe done; no GNSS upload/start was performed\n");
 }
 
 static int unisoc_wcn_upload_wcn(struct unisoc_wcn *wcn)
@@ -950,14 +1044,20 @@ static void unisoc_wcn_boot_work(struct work_struct *work)
 		return;
 
 	dev_info(wcn->dev,
-		 "SDIO func1 up (blksz %u); gates: readback=%d upload=%d start=%d\n",
-		 wcn->func1->cur_blksize, sdio_readback, upload_firmware,
-		 start_core);
+		 "SDIO func1 up (blksz %u); gates: readback=%d gnss_readback=%d upload=%d start=%d\n",
+		 wcn->func1->cur_blksize, sdio_readback, gnss_readback,
+		 upload_firmware, start_core);
 
 	if (sdio_readback)
 		unisoc_wcn_do_readback(wcn);
 	else
 		dev_info(wcn->dev, "would read back chip-id/reset/sync regs (sdio_readback=0)\n");
+
+	if (gnss_readback)
+		unisoc_wcn_do_gnss_readback(wcn);
+	else
+		dev_info(wcn->dev,
+			 "would open GNSS power domain/read GNSS probe points (gnss_readback=0)\n");
 
 	if (!upload_firmware) {
 		dev_info(wcn->dev,
@@ -1357,5 +1457,5 @@ module_exit(unisoc_wcn_exit);
 MODULE_FIRMWARE("wcnmodem.bin");
 MODULE_FIRMWARE("gnssmodem.bin");
 MODULE_DESCRIPTION(
-	"Unisoc Marlin3 Lite WCN/GNSS stage-1/2 boot, firmware validation and SDIO boot transport");
+	"Unisoc Marlin3 Lite WCN/GNSS boot transport, firmware validation and guarded probes");
 MODULE_LICENSE("GPL");

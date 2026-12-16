@@ -236,10 +236,10 @@ CONFIG_MD=y
 CONFIG_BLK_DEV_DM=y
 CONFIG_DM_LINEAR=y
 
-# WCN/GNSS stage-1 boot and firmware validation for the Marlin3 Lite
-# subsystem.  This only powers/resets the chip and validates the raw firmware
-# images; the SDIO upload transport is a later stage.  It is enabled so the
-# code stays compile-tested while the transport is ported.
+# WCN/GNSS boot transport and firmware validation for the Marlin3 Lite
+# subsystem.  It powers/resets the chip, validates the raw firmware images and
+# provides the polled SDIO boot transport behind default-off module parameters.
+# It is enabled so the code stays compile-tested; the DT nodes remain disabled.
 CONFIG_UNISOC_WCN_BOOT=y
 
 # Crash channel: ramoops -> pstore (console + pmsg dumps)
