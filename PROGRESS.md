@@ -77,6 +77,71 @@ evidence changes.
 
 ---
 
+## 2026-12-16 — session 22: review Claude stage-2 SDIO boot transport draft
+
+**State:** Read `/storage/emulated/0/Alarms/STAGE2-SDIO-NOTES.md`,
+`Kconfig`, `unisoc_wcn_boot.c` (1,296 lines) and
+`0001-misc-unisoc_wcn-add-minimal-polled-SDIO-boot-transpo.patch`.  The draft
+is outside the repo, was not integrated, and has not been built or tested on
+hardware.
+
+### Done
+
+- **Patch consistency.** In a temporary copy of the current stage-1 overlay
+  files, `patch -p1` applies cleanly and reproduces the staged full driver and
+  Kconfig byte-for-byte.  The patch is rooted at kernel-tree
+  `drivers/misc/unisoc_wcn/...`, while this repo stages them under
+  `overlay/drivers/misc/unisoc_wcn/...`; integration must map/apply to the
+  overlay paths.
+- **Q37 checked against Linux 7.1 source.** Mainline `sdio_writeb()` /
+  `sdio_readb()` call `mmc_io_rw_direct(func->card, ..., func->num, ...)` and
+  dereference only `func->card`/`func->num` (plus NULL check).  Thus the
+  zeroed stub `func0` with `card = func1->card` and `num = 0` reaches
+  function-0 FBR addresses `0x15c..0x15f`; unlike `sdio_f0_writeb()` there is
+  no `0xf0..0xff` restriction.  This works on the current 7.1 tree but relies
+  on core-private helper semantics, so it is fragile for upstream quality.
+- **Vendor constants/order rechecked.** `sdiohal_dt_set_addr()` writes four
+  FBR bytes LSB-first; `max_bytes()` ceiling is 512 in byte mode; function-1
+  chunking matches vendor `sdiohal_dt_write()`; `marlin_start_run()` reads,
+  clears bit 0, writes and reads back `0x40088288`; `check_cp_ready()` polls
+  201 times; CALI polls 66 times; signed wrapper magic is
+  `SEC_IMAGE_MAGIC=0x42544844`; upload cap `0xe73b0` stops before sync area
+  `0x405e73b0`.
+- **Remaining defects/risks found before integration:**
+  1. If `sdio_enable_func()` succeeds but `sdio_set_block_size(840)` fails,
+     `unisoc_wcn_sdio_probe()` frees buffers without calling
+     `sdio_disable_func()`.
+  2. Platform `remove` cancels work, powers off and drops `host_np` but does
+     not unbind the SDIO function; unbinding the platform device while SDIO
+     remains bound leaves `func1`/SDIO drvdata pointing at devm-freed `wcn`
+     (UAF risk on later SDIO remove).
+  3. Block size 840 requires `host->max_blk_size >= 840`; `sdhci-sprd`
+     support for 840-byte blocks/SDR modes is still unverified (Q41).
+  4. No card rescan/card-detect hook exists; local test overlay must enable
+     both nodes and add `broken-cd` to `sdio1` (Q38).
+  5. Vendor pre-start extras for the `unisoc_wcn_slp=true` M3L path
+     (`sdio_pub_int_btwf_en0()`, `slp_mgr_reset()`, `check_cp_clock_mode()`,
+     `mem_pd_save_bin()`) are skipped.  `slp_mgr_reset()` is host state, but
+     `mem_pd_save_bin()` interacts with the CP and remains an untested risk.
+  6. CALI failure is logged and ready polling still runs, consistent with the
+     firmware's 150-poll fall-through at `0x103dd2..0x103de2`; firmware delay
+     unit and `0x108d4c` role remain unknown (Q39/Q40).
+  7. GNSS upload/start remains absent/disabled (Q32); `enable-gpios` polarity
+     remains Q42.
+- No build or CI run was requested/performed; no device or hardware was
+  touched.
+
+### Limits / next actions
+
+- Stage-2 is directionally sound, cautious about gates/firmware bounds and
+  matches vendor flow, but is unbuilt and hardware-unverified.
+- Fix error/lifecycle paths, then integrate into overlay only when requested;
+  compile on an x86_64 host/CI, then have the user test in staged gates
+  (`auto_power` + `sdio_transport`, readback, upload, reset/CALI/ready) with a
+  local DT overlay (`broken-cd`) and GNSS still disabled.
+
+---
+
 ## 2026-12-16 — session 21: Marlin3 Lite SDIO topology correction, cali handshake, handoff refresh
 
 **State:** corrected the WCN topology from the erroneous integrated-SIPC branch
@@ -1398,6 +1463,12 @@ nothing is journalled before a panic, even though the script had truncated and r
 | Q34 | Which camera sensor models are at main `0x20` (i2c0), sub `0x20` (i2c1), main2 `0x43` (i2c1) and sub2 `0x6e` (i2c4)? The live DT only gives the generic `sprd,sensor-*` slots. | camera/ISP bring-up; need `/vendor/lib/modules` sensor modules or camera HAL config |
 | Q35 | What SDIO vendor/device IDs does the Marlin3 Lite function report on stock Android? Vendor `sdiohal_ids` is literal `SDIO_DEVICE(0,0)`, not a wildcard. | mainline SDIO driver ID table; read `/sys/bus/sdio/devices/*/{vendor,device,modalias}` on the stock phone |
 | Q36 | Does Hulk require the vendor PMIC `wcn_avdd12_bound_xtl`/`wcn_wifipa_bound_xtl` bound-register writes, and are there additional pre-start writes beyond the verified start register `0x40088288` and CALI/ready sync handshake? | minimal mainline SDIO boot/transport implementation |
+| Q37 | Stage-2 uses a zeroed fake `struct sdio_func` (`card` set, `num=0`) for function-0 CMD52 FBR writes. Linux 7.1 `sdio_writeb()`/`sdio_readb()` only use `card`/`num`, so it works now, but relies on core-private helper behavior; upstream-quality path should export a small core helper or be documented. | WCN stage-2 integration/code review |
+| Q38 | How should `sdio1` detect/rescan the newly powered WCN card without a local `broken-cd` overload? Also, are the skipped vendor pre-start calls (`sdio_pub_int_btwf_en0`, `slp_mgr_reset`, `check_cp_clock_mode`, `mem_pd_save_bin`) needed for M3L boot? | WCN stage-2 hardware test/transport design |
+| Q39 | What is the unit of the firmware delay at `0x102eea(1000)`, and does the host's 66-poll CALI wait overlap the firmware's 150-poll wait for `0xf0f0f0f2`? | CALI/ready timing validation |
+| Q40 | What is the role of firmware function `0x108d4c` called after the CALI wait fall-through? | CALI handshake understanding |
+| Q41 | Does Linux 7.1 `sdhci-sprd` support 840-byte blocks and SDR104/SDR50 on `sdio1` with the DT phy-delay values? | SDIO transport hardware test |
+| Q42 | Which polarity does the C51 WCN `enable-gpios` (AP GPIO 116) have in the live DT vs mainline overlay, and does the stage-1 sequence drive the physical enable correctly? | WCN power-on hardware test |
 
 Resolve Q5 (clock rates) and Q8 (reboot cause) with `scripts/collect-device-facts.sh`; Q7
 needs an actual boot of the 7.1 kernel.
