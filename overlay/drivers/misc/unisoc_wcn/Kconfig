@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 config UNISOC_WCN_BOOT
 	tristate "Unisoc Marlin3 Lite SDIO WCN/GNSS stage-1 boot and firmware validation"
-	depends on OF && COMMON_CLK && REGULATOR && FW_LOADER
+	depends on OF && COMMON_CLK && REGULATOR && FW_LOADER && MMC
 	select REGMAP
 	help
 	  Stage-1 clean-room boot driver for the Unisoc Marlin3 Lite SDIO
@@ -11,13 +11,15 @@ config UNISOC_WCN_BOOT
 	  The driver binds the "unisoc,marlin3lite_sdio" node, acquires the
 	  board regulators, clocks and GPIOs, implements the observed
 	  power-on/reset/power-off ordering, and validates the raw Cortex-M
-	  firmware images.  It does not implement the SDIO boot/upload
-	  transport yet, so it neither uploads the firmware nor starts the
-	  WCN or GNSS cores.
+	  firmware images.  It also contains a minimal polled SDIO boot
+	  transport for the sdio1 card (system-address window, firmware
+	  upload to 0x40500000, Cortex-M reset release, CALI handshake and
+	  ready poll).  GNSS upload/start is not implemented.
 
-	  Power-on runs only with the auto_power module parameter, which
-	  defaults to off.  Wi-Fi/BT/FM/GNSS do not work with this driver
-	  alone.
+	  Everything that touches hardware is gated by module parameters
+	  that default to off: auto_power, sdio_transport, sdio_readback,
+	  upload_firmware and start_core.  Wi-Fi/BT/FM/GNSS do not work with
+	  this driver alone.
 
 	  To compile this driver as a module, choose M here: the module will be
 	  called unisoc_wcn_boot.
