@@ -801,22 +801,34 @@ control charging.
   proprietary and are not redistributed.  The first clean-room stage-1 7.1
   source is `overlay/drivers/misc/unisoc_wcn/unisoc_wcn_boot.c`, also
   GPL-2.0-only; it validates the raw vector images but does not upload them.
-- **Firmware layout / Q32 (updated 2026-12-16).** WCN is `0xe73b0` B with the
-  last nonzero byte at `0xe6c33`; its largest all-zero runs are
-  `0xf000..0x1d000`, `0x84000..0x9e000` and `0xcc000..0xdc000`.  GNSS is
-  `0x91802` B: `0x0..0x2b000` has 159,849 nonzero bytes, `0x2b000..0x30000`
-  is all zero, `0x30000..0x60000` has only 1,086 nonzero bytes but includes a
-  real Thumb-code block at `0x53fc0..0x54443` (0x483-byte extent starting
+- **Firmware layout / Q32 (updated 2026-12-16, session 25).** WCN is
+  `0xe73b0` B with the last nonzero byte at `0xe6c33`; its largest all-zero
+  runs are `0xf000..0x1d000`, `0x84000..0x9e000` and `0xcc000..0xdc000`.
+  GNSS is `0x91802` B; byte-level scan gives exactly three nonzero runs
+  (gaps < 0x40 merged): `0x00000..0x2a5a4` (159,849 nonzero bytes),
+  `0x53fc0..0x54443` (0x483 bytes of Thumb code starting
   `2d e9 f0 41 80 46 ...`; its start equals initial SP `0xa3fc0` minus link
-  base `0x50000`), `0x60000..0x88000` is all zero, and `0x88000..0x91802` is
-  38,914 bytes of printable ASCII (log/format strings, not Thumb).  The
-  `0x53fc0` block is code and must not be assumed unused.  Vendor
-  `gnss_download_firmware()` writes the whole file from `0x40a50000` without
-  enforcing `M3L_GNSS_FIRMWARE_MAX_SIZE = 0x2b000`; Claude's proposed safe
-  segmentation `[0, 0x2b000)` + `[0x30000, 0x60000)` is **inferred, not
-  hardware-verified**.  Keep GNSS upload disabled/capped until the real
-  IRAM/DRAM map is confirmed (candidate readback after reset release:
-  `0x40a7b000..0x40a80000` gap and `0x40a80000..0x40ab0000` DRAM).
+  base `0x50000`), and `0x88000..0x91802` (38,914 bytes of printable ASCII
+  `@id:` log/format strings).  All other bytes are zero, including
+  `0x2a5a4..0x53fc0`, `0x54443..0x88000`.
+  The live DT dump windows line up with a linear upload from system
+  `0x40a50000`: file offsets `0x00000..0x2b000` land in `gnss-iram`
+  `0x40a50000..0x40a7b000`; `0x40a50000 + 0x30000 == 0x40a80000`, so file
+  offsets `0x30000..0x60000` land in `gnss-dram` `0x40a80000..0x40ab0000`
+  with only the zero `0x5000` gap between the two windows.  The separate
+  `gnss-te-mem` dump window is `0x40e40000` (size `0x30000`) and is not on
+  the linear path.  `gnss_xrefs.json` has 166 LDR-literal string refs to 76
+  unique addresses; every one of those addresses falls inside the two
+  linear-dump windows above.  The `0x88000..0x91802` `@id:` tail has no
+  direct LDR-literal string reference in that scan (it is a log-format
+  dictionary, not Thumb code).  Vendor
+  `gnss_download_firmware()` writes the whole `firmware->size` linearly from
+  `0x40a50000` without enforcing `M3L_GNSS_FIRMWARE_MAX_SIZE = 0x2b000`.
+  **Hardware-unverified:** whether writes through the zero gap and the
+  `0x40ab0000+` tail are accepted/needed (Q32).  The driver now has
+  default-off `gnss_upload`/`gnss_start` gates mirroring the vendor full
+  linear upload and reset/bootstatus diagnostic; `gnss_readback` remains the
+  pre-upload window check.
 - **Function map (2026-12-16).** `scripts/re/cortexm_fw.py functions`
   discovers vector handlers plus Thumb BL/BLX targets.  WCN: 3554 entries,
   13,310 calls and 355 string refs; GNSS: 630 entries, 3290 calls and 166

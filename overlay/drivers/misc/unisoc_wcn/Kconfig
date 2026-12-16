@@ -14,13 +14,14 @@ config UNISOC_WCN_BOOT
 	  firmware images.  It also contains a minimal polled SDIO boot
 	  transport for the sdio1 card (system-address window, firmware
 	  upload to 0x40500000, Cortex-M reset release, CALI handshake and
-	  ready poll), plus a guarded GNSS power-domain open/readback probe.
-	  GNSS upload/start is not implemented.
+	  ready poll), a guarded GNSS power-domain open/readback probe, and
+	  default-off GNSS upload/start gates mirroring the vendor linear
+	  raw-image load, reset release and CALI/efuse/bootstatus reads.
 
 	  Everything that touches hardware is gated by module parameters
 	  that default to off: auto_power, sdio_transport, sdio_readback,
-	  gnss_readback, upload_firmware and start_core.  Wi-Fi/BT/FM/GNSS
-	  do not work with this driver alone.
+	  gnss_readback, gnss_upload, gnss_start, upload_firmware and
+	  start_core.  Wi-Fi/BT/FM/GNSS do not work with this driver alone.
 
 	  To compile this driver as a module, choose M here: the module will be
 	  called unisoc_wcn_boot.

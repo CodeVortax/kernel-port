@@ -173,7 +173,40 @@ def write_gnss_q32(path: Path, data: bytes) -> None:
             f"  0x{start:05x}..0x{end:05x} len=0x{end - start:x} "
             f"nonzero={nz} printable={printable} {label}"
         )
+    runs = []
+    start = None
+    for i, b in enumerate(data):
+        if b and start is None:
+            start = i
+        elif not b and start is not None:
+            runs.append((start, i))
+            start = None
+    if start is not None:
+        runs.append((start, len(data)))
+    merged = []
+    for start, end in runs:
+        if merged and start - merged[-1][1] < 0x40:
+            merged[-1] = (merged[-1][0], end)
+        else:
+            merged.append((start, end))
     lines += [
+        "",
+        "Exact nonzero runs (gaps < 0x40 merged):",
+    ]
+    for start, end in merged:
+        if end - start >= 0x20:
+            lines.append(
+                f"  0x{start:05x}..0x{end:05x} len=0x{end - start:x} "
+                f"virt=0x{0x50000 + start:05x}..0x{0x50000 + end:05x}"
+            )
+    lines += [
+        "",
+        "Live DT dump windows vs linear system addresses from 0x40a50000:",
+        "  offsets 0x00000..0x2b000 -> gnss-iram 0x40a50000..0x40a7b000",
+        "  offsets 0x30000..0x60000 -> gnss-dram 0x40a80000..0x40ab0000",
+        "  0x40a50000 + 0x30000 == 0x40a80000, so the same linear write lands",
+        "  file offset 0x30000 at DRAM start with only the 0x5000 gap skipped.",
+        "  gnss-te-mem 0x40e40000 is a separate DT dump window, not linear.",
         "",
         "First bytes at 0x53fc0 (Thumb code, not just data):",
         "  " + data[0x53fc0:0x54000].hex(" "),
@@ -181,11 +214,17 @@ def write_gnss_q32(path: Path, data: bytes) -> None:
         "Tail at 0x88000 starts:",
         "  " + repr(data[0x88000:0x88080]),
         "",
-        "Q32 remains open: vendor default writes the whole firmware size from",
-        "0x40a50000; Claude's proposed segmentation [0,0x2b000) plus",
-        "[0x30000,0x60000) is inferred and not hardware-verified.  Keep GNSS",
-        "upload disabled/capped until readback of 0x40a7b000..0x40a80000 and",
-        "0x40a80000..0x40ab0000 after reset release confirms the real map.",
+        "LDR-literal string scan (gnss_xrefs.json) finds 166 refs to 76",
+        "unique string addresses; all fall in the two DT windows above.  The",
+        "0x88000..0x91802 tail is not directly referenced by an LDR-literal",
+        "string in this scan; it is an @id log/format table.",
+        "",
+        "Q32 remains open for hardware: vendor request_firmware writes the",
+        "whole 0x91802-byte file linearly (including the 0x5000 gap and the",
+        "tail past 0x40ab0000); the driver now has default-off gnss_upload",
+        "and gnss_start gates that mirror that path plus read-only CALI/",
+        "efuse/bootstatus diagnostics.  The 0x88000 tail and writes beyond",
+        "the two DT dump windows still need hardware confirmation.",
     ]
     path.write_text("\n".join(lines) + "\n")
 

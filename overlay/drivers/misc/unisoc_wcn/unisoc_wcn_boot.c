@@ -23,15 +23,18 @@
  *     set through function-0 FBR 0x15c..0x15f, func-1 CMD53 data window
  *     (address 0x0f), WCN image upload to system 0x40500000, Cortex-M reset
  *     release, the CALI handshake and the ready poll at 0x405e73b0;
- *   - an optional guarded GNSS power-domain open/readback probe (no GNSS
- *     upload or start).
+ *   - an optional guarded GNSS power-domain open/readback probe;
+ *   - optional default-off GNSS upload and start gates that mirror the vendor
+ *     request_firmware path (full linear raw image to system 0x40a50000),
+ *     reset release at 0x40bc8280, CALI/efuse reads and the bootstatus poll.
  * Every hardware-touching step is behind its own module parameter that
  * defaults to off, and logs what it would do when disabled.
  *
  * What this driver deliberately does not do:
  *   - no packet mode, no slave interrupt, no PM/sleep, no SIPC;
- *   - no GNSS upload or start (Q32 is unresolved);
- *   - no Wi-Fi/BT/FM.
+ *   - no GNSS calibration restore/writeback or Wi-Fi/BT/FM;
+ *   - no claim that Q32's full GNSS window has been verified on hardware
+ *     (the readback probe and the upload offset log are the checks).
  */
 
 #include <linux/bits.h>
@@ -100,6 +103,24 @@
 #define WCN_AON_GNSS_SS_PWRON_FINISH BIT(12)
 #define WCN_AON_GNSS_PWR_FINISH BIT(13)
 #define WCN_M3L_GNSS_CP_START_ADDR 0x40a50000u /* M3L_GNSS_CP_START_ADDR */
+/*
+ * GNSS image/control constants from vendor umw2652_glb.h and gnss_common.h.
+ * The live C51 gnssmodem.bin is 0x91802 bytes; the vendor request_firmware
+ * path writes the whole raw file linearly without M3L_GNSS_FIRMWARE_MAX_SIZE
+ * (0x2b000) clamping.  The live DT dump windows cover file offsets
+ * 0x00000..0x2b000 (IRAM at 0x40a50000) and 0x30000..0x60000 (DRAM at
+ * 0x40a80000, reached at the same linear address 0x40a50000 + offset).
+ * Q32 is the hardware confirmation of the rest of that linear image.
+ */
+#define WCN_M3L_GNSS_UPLOAD_MAX 0x00091802u /* verified C51 raw image length */
+#define WCN_M3L_GNSS_CP_RESET_REG 0x40bc8280u /* M3L_GNSS_CP_RESET_REG */
+#define WCN_M3L_GNSS_CALI_ADDR 0x40aabf4cu
+#define WCN_M3L_GNSS_CALI_SIZE 0x1cu
+#define WCN_M3L_GNSS_CALI_DONE_FLAG 0x01314520u
+#define WCN_M3L_GNSS_EFUSE_ADDR 0x40aabf40u
+#define WCN_M3L_GNSS_EFUSE_SIZE 12u
+#define WCN_M3L_GNSS_BOOTSTATUS_ADDR 0x40aabf6cu
+#define WCN_M3L_GNSS_BOOTSTATUS_MAGIC 0x12345678u
 #define WCN_SYNC_IN_PROGRESS 0xf0f0f0f0u
 #define WCN_SYNC_CALI_WAITING 0xf0f0f0f1u
 #define WCN_SYNC_CALI_WRITE_DONE 0xf0f0f0f2u
@@ -164,6 +185,7 @@ struct unisoc_wcn {
 
 	/* SDIO transport (stage 2) */
 	const char *wcn_fw_name;
+	const char *gnss_fw_name;
 	struct device_node *host_np; /* sdhci-name phandle (sdio1) */
 	struct sdio_func *func1;
 	struct sdio_func *func0; /* stub: num = 0, see unisoc_wcn_sdio_probe() */
@@ -171,6 +193,7 @@ struct unisoc_wcn {
 	size_t bounce_size;
 	struct work_struct boot_work;
 	bool boot_attempted;
+	bool gnss_domain_open;
 	bool removing;
 };
 
@@ -178,6 +201,8 @@ static bool auto_power;
 static bool sdio_transport;
 static bool sdio_readback;
 static bool gnss_readback;
+static bool gnss_upload;
+static bool gnss_start;
 static bool upload_firmware;
 static bool start_core;
 
@@ -195,7 +220,15 @@ MODULE_PARM_DESC(
 module_param(gnss_readback, bool, 0444);
 MODULE_PARM_DESC(
 	gnss_readback,
-	"Open the GNSS power domain via PD_GNSS_SS_AON_CFG4 and read GNSS window probe points; no GNSS upload/start (default off)");
+	"Open the GNSS power domain via PD_GNSS_SS_AON_CFG4 and read GNSS window probe points (default off)");
+module_param(gnss_upload, bool, 0444);
+MODULE_PARM_DESC(
+	gnss_upload,
+	"Upload raw gnssmodem.bin linearly to system 0x40a50000 as vendor request_firmware does; requires sdio_transport (default off)");
+module_param(gnss_start, bool, 0444);
+MODULE_PARM_DESC(
+	gnss_start,
+	"After a successful GNSS upload release reset 0x40bc8280 and read GNSS CALI/efuse/bootstatus; requires gnss_upload (default off)");
 module_param(upload_firmware, bool, 0444);
 MODULE_PARM_DESC(
 	upload_firmware,
@@ -415,6 +448,7 @@ static void unisoc_wcn_power_off_locked(struct unisoc_wcn *wcn)
 	gpiod_set_value_cansleep(wcn->gpio_reset, 1);
 
 	wcn->powered = false;
+	wcn->gnss_domain_open = false;
 }
 
 static int unisoc_wcn_power_on(struct unisoc_wcn *wcn)
@@ -856,6 +890,18 @@ static int unisoc_wcn_gnss_open_domain(struct unisoc_wcn *wcn)
 	return -ETIMEDOUT;
 }
 
+static int unisoc_wcn_gnss_ensure_domain(struct unisoc_wcn *wcn)
+{
+	int ret;
+
+	if (wcn->gnss_domain_open)
+		return 0;
+	ret = unisoc_wcn_gnss_open_domain(wcn);
+	if (!ret)
+		wcn->gnss_domain_open = true;
+	return ret;
+}
+
 /* Standalone Q32 probe: no GNSS upload, reset or start. */
 static void unisoc_wcn_do_gnss_readback(struct unisoc_wcn *wcn)
 {
@@ -877,7 +923,7 @@ static void unisoc_wcn_do_gnss_readback(struct unisoc_wcn *wcn)
 
 	dev_info(wcn->dev,
 		 "GNSS readback: opening GNSS power domain (writes PD_GNSS_SS_AON_CFG4)\n");
-	ret = unisoc_wcn_gnss_open_domain(wcn);
+	ret = unisoc_wcn_gnss_ensure_domain(wcn);
 	if (ret)
 		return;
 
@@ -946,6 +992,141 @@ static int unisoc_wcn_upload_wcn(struct unisoc_wcn *wcn)
 out:
 	release_firmware(fw);
 	return ret;
+}
+
+static int unisoc_wcn_upload_gnss(struct unisoc_wcn *wcn)
+{
+	const struct firmware *fw;
+	struct unisoc_wcn_image_info info;
+	int ret;
+
+	ret = request_firmware(&fw, wcn->gnss_fw_name, wcn->dev);
+	if (ret) {
+		dev_err(wcn->dev, "request_firmware(%s): %d\n",
+			wcn->gnss_fw_name, ret);
+		return ret;
+	}
+
+	if (fw->size >= 4 &&
+	    get_unaligned_le32(fw->data) == WCN_SEC_IMAGE_MAGIC) {
+		dev_err(wcn->dev,
+			"%s is a signed (BTHD) wrapper; not supported\n",
+			wcn->gnss_fw_name);
+		ret = -EOPNOTSUPP;
+		goto out;
+	}
+	if (fw->size > WCN_M3L_GNSS_UPLOAD_MAX) {
+		dev_err(wcn->dev,
+			"%s is %zu bytes; C51 full-image cap is %u bytes\n",
+			wcn->gnss_fw_name, fw->size,
+			WCN_M3L_GNSS_UPLOAD_MAX);
+		ret = -E2BIG;
+		goto out;
+	}
+	ret = unisoc_wcn_parse_image(wcn->dev, fw, wcn->gnss_fw_name,
+				     UNISOC_M3L_GNSS_LINK_BASE, 0, "GNSS_",
+				     "W24.", &info);
+	if (ret)
+		goto out;
+
+	ret = unisoc_wcn_gnss_ensure_domain(wcn);
+	if (ret)
+		goto out;
+
+	dev_info(wcn->dev,
+		 "uploading %zu bytes linearly to system 0x%08x (vendor request_firmware path; Q32 window still under test)\n",
+		 fw->size, WCN_M3L_GNSS_CP_START_ADDR);
+	ret = unisoc_wcn_dt_write(wcn, WCN_M3L_GNSS_CP_START_ADDR, fw->data,
+				  fw->size);
+	if (!ret)
+		dev_info(wcn->dev,
+			 "GNSS upload finished (failed-address logs would identify a Q32 hole)\n");
+out:
+	release_firmware(fw);
+	return ret;
+}
+
+static int unisoc_wcn_gnss_release_reset(struct unisoc_wcn *wcn)
+{
+	u32 v;
+	int ret;
+
+	ret = unisoc_wcn_readl(wcn, WCN_M3L_GNSS_CP_RESET_REG, &v);
+	if (ret)
+		return ret;
+	dev_info(wcn->dev, "GNSS reset reg before: 0x%08x\n", v);
+	v &= ~BIT(0);
+	ret = unisoc_wcn_writel(wcn, WCN_M3L_GNSS_CP_RESET_REG, v);
+	if (ret)
+		return ret;
+	ret = unisoc_wcn_readl(wcn, WCN_M3L_GNSS_CP_RESET_REG, &v);
+	if (!ret)
+		dev_info(wcn->dev, "GNSS reset reg after: 0x%08x\n", v);
+	return ret;
+}
+
+/*
+ * Read-only diagnostic after GNSS reset release, mirroring vendor
+ * gnss_backup_data() (15 x 100 ms for the CALI flag, then efuse) and
+ * gnss_boot_wait() (125 x 20 ms for 0x12345678 at GNSS bootstatus).
+ */
+static int unisoc_wcn_gnss_wait_state(struct unisoc_wcn *wcn)
+{
+	u8 cali[WCN_M3L_GNSS_CALI_SIZE];
+	u8 efuse[WCN_M3L_GNSS_EFUSE_SIZE];
+	u8 raw[4];
+	u32 status = 0;
+	bool cali_done = false;
+	int i, ret;
+
+	for (i = 0; i < 15; i++) {
+		ret = unisoc_wcn_dt_read(wcn, WCN_M3L_GNSS_CALI_ADDR, cali,
+					 sizeof(cali));
+		if (ret)
+			return ret;
+		if (get_unaligned_le32(cali) == WCN_M3L_GNSS_CALI_DONE_FLAG) {
+			cali_done = true;
+			break;
+		}
+		msleep(100);
+	}
+	if (cali_done) {
+		dev_info(wcn->dev,
+			 "GNSS CALI flag set after %d polls: %*ph\n", i,
+			 (int)sizeof(cali), cali);
+		ret = unisoc_wcn_dt_read(wcn, WCN_M3L_GNSS_EFUSE_ADDR,
+					 efuse, sizeof(efuse));
+		if (!ret)
+			dev_info(wcn->dev, "GNSS efuse: %*ph\n",
+				 (int)sizeof(efuse), efuse);
+		else
+			dev_warn(wcn->dev, "GNSS efuse read failed: %d\n",
+				 ret);
+	} else {
+		dev_warn(wcn->dev,
+			 "GNSS CALI flag not set after 15 polls (last first word 0x%08x)\n",
+			 get_unaligned_le32(cali));
+	}
+
+	ret = 0;
+	for (i = 0; i < 125; i++) {
+		ret = unisoc_wcn_dt_read(wcn, WCN_M3L_GNSS_BOOTSTATUS_ADDR,
+					 raw, sizeof(raw));
+		if (ret)
+			return ret;
+		status = get_unaligned_le32(raw);
+		if (status == WCN_M3L_GNSS_BOOTSTATUS_MAGIC) {
+			dev_info(wcn->dev,
+				 "GNSS bootstatus magic seen after %d polls\n",
+				 i);
+			return 0;
+		}
+		msleep(20);
+	}
+	dev_warn(wcn->dev,
+		 "GNSS bootstatus magic not seen after 125 polls (last 0x%08x)\n",
+		 status);
+	return -ETIMEDOUT;
 }
 
 /* Release the Cortex-M reset: read, clear bit 0, write (marlin_start_run). */
@@ -1044,14 +1225,15 @@ static void unisoc_wcn_boot_work(struct work_struct *work)
 		return;
 
 	dev_info(wcn->dev,
-		 "SDIO func1 up (blksz %u); gates: readback=%d gnss_readback=%d upload=%d start=%d\n",
+		 "SDIO func1 up (blksz %u); gates: readback=%d gnss_readback=%d gnss_upload=%d gnss_start=%d upload=%d start=%d\n",
 		 wcn->func1->cur_blksize, sdio_readback, gnss_readback,
-		 upload_firmware, start_core);
+		 gnss_upload, gnss_start, upload_firmware, start_core);
 
 	if (sdio_readback)
 		unisoc_wcn_do_readback(wcn);
 	else
-		dev_info(wcn->dev, "would read back chip-id/reset/sync regs (sdio_readback=0)\n");
+		dev_info(wcn->dev,
+			 "would read back chip-id/reset/sync regs (sdio_readback=0)\n");
 
 	if (gnss_readback)
 		unisoc_wcn_do_gnss_readback(wcn);
@@ -1059,10 +1241,16 @@ static void unisoc_wcn_boot_work(struct work_struct *work)
 		dev_info(wcn->dev,
 			 "would open GNSS power domain/read GNSS probe points (gnss_readback=0)\n");
 
-	if (!upload_firmware) {
+	if (!gnss_upload && !upload_firmware) {
 		dev_info(wcn->dev,
-			 "would upload %s to system 0x%08x (upload_firmware=0)\n",
+			 "would upload %s to 0x%08x (gnss_upload=0)\n",
+			 wcn->gnss_fw_name, WCN_M3L_GNSS_CP_START_ADDR);
+		dev_info(wcn->dev,
+			 "would upload %s to 0x%08x (upload_firmware=0)\n",
 			 wcn->wcn_fw_name, WCN_M3L_CP_START_ADDR);
+		if (gnss_start)
+			dev_warn(wcn->dev,
+				 "gnss_start=1 ignored without gnss_upload=1\n");
 		return;
 	}
 	if (wcn->boot_attempted) {
@@ -1070,6 +1258,43 @@ static void unisoc_wcn_boot_work(struct work_struct *work)
 		return;
 	}
 	wcn->boot_attempted = true;
+
+	/* Vendor first-boot order uploads/starts GNSS before BT/Wi-Fi. */
+	if (gnss_upload) {
+		ret = unisoc_wcn_upload_gnss(wcn);
+		if (ret) {
+			dev_err(wcn->dev, "GNSS upload failed: %d\n", ret);
+			if (!upload_firmware)
+				return;
+		} else if (!gnss_start) {
+			dev_info(wcn->dev,
+				 "would clear bit0 of 0x%08x and read GNSS CALI/efuse/bootstatus (gnss_start=0)\n",
+				 WCN_M3L_GNSS_CP_RESET_REG);
+		} else {
+			ret = unisoc_wcn_gnss_release_reset(wcn);
+			if (!ret)
+				ret = unisoc_wcn_gnss_wait_state(wcn);
+			if (ret)
+				dev_err(wcn->dev, "GNSS start failed: %d\n",
+					ret);
+			else
+				dev_info(wcn->dev, "GNSS boot confirmed\n");
+		}
+	} else {
+		dev_info(wcn->dev,
+			 "would upload %s to 0x%08x (gnss_upload=0)\n",
+			 wcn->gnss_fw_name, WCN_M3L_GNSS_CP_START_ADDR);
+		if (gnss_start)
+			dev_warn(wcn->dev,
+				 "gnss_start=1 ignored without gnss_upload=1\n");
+	}
+
+	if (!upload_firmware) {
+		dev_info(wcn->dev,
+			 "would upload %s to system 0x%08x (upload_firmware=0)\n",
+			 wcn->wcn_fw_name, WCN_M3L_CP_START_ADDR);
+		return;
+	}
 
 	ret = unisoc_wcn_upload_wcn(wcn);
 	if (ret)
@@ -1205,6 +1430,7 @@ static void unisoc_wcn_sdio_remove(struct sdio_func *func)
 	wcn->func0 = NULL;
 	wcn->bounce = NULL;
 	wcn->boot_attempted = false;
+	wcn->gnss_domain_open = false;
 	mutex_unlock(&wcn->lock);
 }
 
@@ -1301,6 +1527,7 @@ static int unisoc_wcn_probe(struct platform_device *pdev)
 	of_property_read_string(np, "firmware-name", &wcn_fw_name);
 	of_property_read_string(np, "gnss-firmware-name", &gnss_fw_name);
 	wcn->wcn_fw_name = wcn_fw_name; /* DT string, lives as long as the DT */
+	wcn->gnss_fw_name = gnss_fw_name;
 	wcn->host_np = of_parse_phandle(np, "sdhci-name", 0);
 	if (sdio_transport && !wcn->host_np)
 		dev_warn(dev, "sdio_transport set but no sdhci-name phandle\n");
@@ -1372,8 +1599,9 @@ static int unisoc_wcn_probe(struct platform_device *pdev)
 	mutex_unlock(&unisoc_wcn_instance_lock);
 	dev_info(
 		dev,
-		"WCN boot driver ready (sdio_transport=%d auto_power=%d upload=%d start=%d)\n",
-		sdio_transport, auto_power, upload_firmware, start_core);
+		"WCN boot driver ready (sdio_transport=%d auto_power=%d gnss_upload=%d gnss_start=%d upload=%d start=%d)\n",
+		sdio_transport, auto_power, gnss_upload, gnss_start,
+		upload_firmware, start_core);
 	return 0;
 }
 

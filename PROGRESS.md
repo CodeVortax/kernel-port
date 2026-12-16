@@ -38,7 +38,7 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F9 | FocalTech FT8057P touch image | **WIP** | branch `rmx3830/touch-live-wip` @ `10b16c3`; CI `49537634556` green; package `out/touch-test/kernel-test-touch-rmx3830.zip` 37,955,157 B, sha256 `c6847253…`; probe/touch events untested |
 | F10 | SGM41512 charger image | **WIP** | branch `rmx3830/charger-live-wip` @ `54b2a30`; CI `49534631215` green; package `out/charger-test/kernel-test-charger-rmx3830.zip` 37,892,772 B, sha256 `aa0146ee…`; probe/charge cycle untested |
 | F11 | Combined touch + charger image | **WIP** | branch `rmx3830/full-live-wip` @ `3a36f77`; CI `49537675654` green (8m1s); package `out/full-live-test/kernel-test-full-live-rmx3830.zip` 37,958,057 B, sha256 `8ff48fc3…`; both new probes untested |
-| F12 | Vendor RE: Marlin3 Lite SDIO WCN/GNSS | **WIP** | branch `rmx3830/re-wcn`; topology corrected to **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`, `sdio1`, Hulk dtbo entries 15–19); raw Cortex-M images parsed at bases `0x00100000` (WCN) / `0x00050000` (GNSS); `cortexm_fw.py` has `vectors`/`find`/`layout`/`functions`/`files`/`path`; stage-2 polled SDIO boot transport (FBR sysaddr, 840-byte CMD53, upload, reset, CALI, ready) integrated into `overlay/drivers/misc/unisoc_wcn/` behind default-off gates and CI-green in run `49798598547`; guarded `gnss_readback` domain-open/window probe added; DTS `sdio1`/WCN node still disabled; hardware test pending |
+| F12 | Vendor RE: Marlin3 Lite SDIO WCN/GNSS | **WIP** | branch `rmx3830/re-wcn`; topology corrected to **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`, `sdio1`, Hulk dtbo entries 15–19); raw Cortex-M images parsed at bases `0x00100000` (WCN) / `0x00050000` (GNSS); `cortexm_fw.py` has `vectors`/`find`/`layout`/`functions`/`files`/`path`; stage-2 polled SDIO boot transport (FBR sysaddr, 840-byte CMD53, upload, reset, CALI, ready) integrated into `overlay/drivers/misc/unisoc_wcn/` behind default-off gates and CI-green in run `49798598547`; guarded `gnss_readback` domain-open/window probe plus new default-off `gnss_upload`/`gnss_start` gates mirroring vendor full-image GNSS load, reset and CALI/efuse/bootstatus diagnostics; DTS `sdio1`/WCN node still disabled; new code not yet CI-built or hardware-tested |
 | F13 | Vendor RE: Mali-G57 GPU | **WIP** | live node `sprd,mali-natt` @ `0x23100000`; vendor Natt driver is ARM Mali Kbase and maps `GPU_ID_PRODUCT_TNAX` to `Mali-G57`; pinned fork already has Panfrost with Bifrost G5x support; no GPU DT node or `CONFIG_DRM_PANFROST` in the overlay yet |
 | F14 | Vendor RE: camera/ISP | **BLOCKED** | generic vendor camera/ISP/CAM source exists in `vendor-dt-modules-5.15/bsp/modules/common/camera`; live sensor slots and CSI/ISP wiring recovered; actual sensor models and vendor camera HAL/modules are not in this workspace, so sensor bring-up cannot start yet |
 
@@ -72,8 +72,68 @@ evidence changes.
 | Input (keys/vibrator) | 55 | **WIP** | `gpio-keys` uses the stock HULK mapping (power PMIC EIC1, vol-up EIC4, vol-down AP GPIO124); `sc27xx-vibra` enabled; both compile; no key event or vibration observed |
 | Touch | 35 | **WIP** | live FT8057P on SPI3 (SPI3 controller now enabled), IRQ AP GPIO 144, reset AP GPIO 146 (AP GPIO/pinctrl now enabled); vendor FTS driver ported and build-green on `rmx3830/touch-live-wip`; probe/touch events untested; legacy GPIO shim now resolves the dynamic gpiochip base |
 | Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
-| Modem / camera / WiFi / GPU | 15 | **WIP** | The C51's WCN is **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`): live `sprd-marlin3` node uses `sdhci-name = <&sdio1>` with `sprd,sc2355-sdio-wifi` child and live `sdio1` is `sdio_wifi`; `sdio3` is eMMC. The earlier integrated-Marlin/SIPC claim came from the wrong dtbo entry (UIS7863 entry 0) and is retracted. `unisoc_wcn_boot` now includes the stage-2 polled SDIO transport (FBR sysaddr, func1 upload, reset release, CALI/ready), CI-green in run `49798598547`, behind default-off `sdio_transport`/`sdio_readback`/`gnss_readback`/`upload_firmware`/`start_core` gates; its DTS node and `sdio1` remain disabled; no hardware test yet. The `gnss_readback` gate opens the GNSS domain and reads window probes (no GNSS upload/start). Vendor SDIO transport and the essential `0xf0f0f0f1 -> 0xf0f0f0f2 -> 0xf0f0f0ff` cali/ready handshake are verified against source and firmware. GNSS upload stays disabled/capped (Q32); camera/modem/ISP unstarted; 5.15 GKI modules cannot load on 7.1. |
+| Modem / camera / WiFi / GPU | 17 | **WIP** | The C51's WCN is **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`): live `sprd-marlin3` node uses `sdhci-name = <&sdio1>` with `sprd,sc2355-sdio-wifi` child and live `sdio1` is `sdio_wifi`; `sdio3` is eMMC. The earlier integrated-Marlin/SIPC claim came from the wrong dtbo entry (UIS7863 entry 0) and is retracted. `unisoc_wcn_boot` now includes the stage-2 polled SDIO transport (FBR sysaddr, func1 upload, reset release, CALI/ready), CI-green in run `49798598547`, plus default-off `gnss_readback` and new `gnss_upload`/`gnss_start` gates mirroring vendor full linear GNSS image load, reset release at `0x40bc8280` and CALI/efuse/bootstatus diagnostics; its DTS node and `sdio1` remain disabled; no hardware test yet. Vendor SDIO transport and the essential `0xf0f0f0f1 -> 0xf0f0f0f2 -> 0xf0f0f0ff` cali/ready handshake are verified against source and firmware. GNSS blob has three nonzero runs (`0x0..0x2a5a4`, `0x53fc0..0x54443`, `0x88000..0x91802`) and live DT windows align with linear upload at offsets `0x0`/`0x30000`; Q32 hardware confirmation still open. Camera/modem/ISP unstarted; 5.15 GKI modules cannot load on 7.1. |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
+
+---
+
+## 2026-12-16 — session 25: mirror vendor GNSS blob boot path behind default-off gates
+
+**State:** Continued vendor-blob work on the Marlin3 Lite GNSS side.  Refined
+the GNSS image/window analysis, added default-off `gnss_upload` and
+`gnss_start` gates to `unisoc_wcn_boot`, and refreshed the RE handoff
+generator/docs.  DTS nodes remain disabled; no hardware was touched and the
+new code has not been built yet.
+
+### Done
+
+- **GNSS blob layout tightened from the raw image:**
+  - exact nonzero runs are `0x00000..0x2a5a4` (159,849 nonzero bytes),
+    `0x53fc0..0x54443` (0x483-byte Thumb block; start equals initial SP
+    `0xa3fc0` minus base `0x50000`) and `0x88000..0x91802` (38,914 bytes of
+    printable `@id:` log/format strings); everything else is zero;
+  - live DT windows line up with a linear write from system `0x40a50000`:
+    offsets `0x0..0x2b000` -> `gnss-iram 0x40a50000..0x40a7b000`, and
+    `0x40a50000 + 0x30000 == 0x40a80000`, so offsets `0x30000..0x60000`
+    -> `gnss-dram 0x40a80000..0x40ab0000` (the zero `0x5000` file gap is the
+    only hole); `gnss-te-mem 0x40e40000` is a separate dump window;
+  - all 166 LDR-literal string refs (76 unique addresses) in
+    `gnss_xrefs.json` fall inside those two linear windows; the `@id:` tail
+    has no direct LDR-literal reference in that scan;
+  - updated `scripts/re/handoff_analysis.py` and regenerated the ignored
+    handoff analysis dumps (`gnss_q32_layout.txt`).
+- **New default-off `gnss_upload` gate** (requires `sdio_transport`):
+  requests `gnssmodem.bin` (DT `gnss-firmware-name` overridable), refuses a
+  signed `BTHD` wrapper, caps the C51 image at `0x91802`, validates the raw
+  vector table, opens the GNSS domain if needed, and writes the full raw file
+  linearly to `0x40a50000` exactly like vendor `request_firmware` path.
+- **New default-off `gnss_start` gate** (requires successful `gnss_upload`):
+  clears bit 0 of GNSS reset `0x40bc8280`; polls the CALI flag
+  `0x01314520` at `0x40aabf4c` 15 x 100 ms, reads the 12-byte efuse at
+  `0x40aabf40` when CALI is valid, then polls bootstatus magic `0x12345678`
+  at `0x40aabf6c` 125 x 20 ms.  All post-start accesses are read-only.
+- **Order and state:** GNSS runs before WCN in `boot_work` matching vendor
+  first-power-on order; GNSS domain-open state is tracked and cleared on
+  power-off/remove; gates log "would ..." when disabled; updated Kconfig,
+  config-fragment comment, DTS comment and `docs/DEVICE-FACTS.md`.
+- `git diff --check` clean.
+
+### Limits / open
+
+- Local commit only so far; push to trigger CI for the new gates.  No
+  hardware run yet.
+- Suggested staged hardware tests (DTS overlay must enable `sdio1` + WCN
+  node with `broken-cd`; power-cycle between boots):
+  1. pre-upload window read: `auto_power=1 sdio_transport=1 gnss_readback=1`
+     (`gnss_upload=0 gnss_start=0 upload_firmware=0 start_core=0`);
+  2. GNSS upload only: add `gnss_upload=1`, keep `gnss_start=0`; a failure log
+     gives the exact system address/offset that cannot be written (Q32);
+  3. GNSS reset/state diagnostic: `auto_power=1 sdio_transport=1
+     gnss_upload=1 gnss_start=1` (keep WCN upload/start off).
+- Q32 still open on hardware: whether the `0x5000` zero gap and the
+  `0x40ab0000+` tail writes are accepted/needed.  GNSS calibration writeback,
+  `sdio_pub_int_gnss_en0()` and `gnss_powerdomain_close()` are not implemented
+  (new Q43).
 
 ---
 
@@ -1555,7 +1615,7 @@ nothing is journalled before a panic, even though the script had truncated and r
 | ~~Q22~~ | ~~Which charger path does the C51 actually use?~~ **ANSWERED: SGM41512 at I2C2 0x6b, IRQ AP GPIO 133, compatible `oplus,sgm41512`; minimal autonomous driver build-green** | charge safety/termination/JEITA still need Q31 |
 | Q30 | Does the ported FT8057P FTS driver probe on SPI3 (chip ID `0x80570C28`), and does it deliver correct single/multi-touch events? | `rmx3830/touch-live-wip` package; `spi3.0`, input device, `getevent -l`, dmesg |
 | Q31 | Does the SGM41512 accept the 500 mA/1 A/4.2 V settings, charge the battery, terminate and stay within thermal limits? | `rmx3830/charger-live-wip` package; power_supply values, dmesg, USB meter, thermal zones |
-| Q32 | `gnssmodem.bin` is `0x91802` B, larger than `M3L_GNSS_FIRMWARE_MAX_SIZE` `0x2b000`; the raw `request_firmware` path writes `firmware->size` without a max check. What is the actual GNSS SRAM/window on C51? | WCN/GNSS 7.1 loader port; verified layout: `0x0..0x2b000` populated, `0x2b000..0x30000` zero, `0x30000..0x60000` has a real Thumb block at `0x53fc0..0x54443`, `0x60000..0x88000` zero, tail `0x88000..0x91802` printable ASCII; Claude's `[0,0x2b000)+[0x30000,0x60000)` split is inferred, not verified. Keep GNSS upload disabled/capped. The new default-off `gnss_readback=1` gate opens the GNSS domain per vendor `gnss_powerdomain_open()` then reads window probe points (`+0x0`, `+0x2b000`, `+0x30000`, `+0x53fc0`, `+0x60000`, `+0x88000`, `+0x917f0`) on hardware; readback test pending |
+| Q32 | `gnssmodem.bin` is `0x91802` B, larger than `M3L_GNSS_FIRMWARE_MAX_SIZE` `0x2b000`; the raw `request_firmware` path writes `firmware->size` without a max check. What is the actual GNSS SRAM/window on C51? | WCN/GNSS 7.1 loader port; verified blob layout now exact nonzero runs `0x0..0x2a5a4`, `0x53fc0..0x54443` (Thumb block) and `0x88000..0x91802` (`@id:` log table); live DT windows align with linear base `0x40a50000` (`0x0..0x2b000` IRAM, `0x30000..0x60000` DRAM at `0x40a80000`), and all 166 LDR-literal string refs fall inside those windows; the `@id:` tail has no direct LDR-literal ref in the scan. Hardware still must confirm writes through the 0x5000 gap and `0x40ab0000+` tail. New default-off `gnss_readback` (pre-upload probes), `gnss_upload` (full linear raw upload) and `gnss_start` (reset + CALI/efuse/bootstatus reads) gates are in the driver; hardware test pending |
 | Q33 | Which Mali product ID does the C51 GPU report at runtime? The live node is `sprd,mali-natt`; the vendor driver maps `GPU_ID_PRODUCT_TNAX` to Mali-G57, but the hardware GPU_ID has not been read. | Panfrost GPU bring-up |
 | Q34 | Which camera sensor models are at main `0x20` (i2c0), sub `0x20` (i2c1), main2 `0x43` (i2c1) and sub2 `0x6e` (i2c4)? The live DT only gives the generic `sprd,sensor-*` slots. | camera/ISP bring-up; need `/vendor/lib/modules` sensor modules or camera HAL config |
 | Q35 | What SDIO vendor/device IDs does the Marlin3 Lite function report on stock Android? Vendor `sdiohal_ids` is literal `SDIO_DEVICE(0,0)`, not a wildcard. | mainline SDIO driver ID table; read `/sys/bus/sdio/devices/*/{vendor,device,modalias}` on the stock phone |
@@ -1566,6 +1626,7 @@ nothing is journalled before a panic, even though the script had truncated and r
 | Q40 | What is the role of firmware function `0x108d4c` called after the CALI wait fall-through? | CALI handshake understanding |
 | Q41 | Does Linux 7.1 `sdhci-sprd` support 840-byte blocks and SDR104/SDR50 on `sdio1` with the DT phy-delay values? | SDIO transport hardware test |
 | Q42 | Which polarity does the C51 WCN `enable-gpios` (AP GPIO 116) have in the live DT vs mainline overlay, and does the stage-1 sequence drive the physical enable correctly? | WCN power-on hardware test |
+| Q43 | Does a clean GNSS boot need vendor `sdio_pub_int_gnss_en0()` (slp path), GNSS calibration writeback (`gnss_write_data()`), or `gnss_powerdomain_close()`/reopen sequencing? | GNSS upload/start hardware bring-up; current `gnss_start` gate only releases reset and reads CALI/efuse/bootstatus |
 
 Resolve Q5 (clock rates) and Q8 (reboot cause) with `scripts/collect-device-facts.sh`; Q7
 needs an actual boot of the 7.1 kernel.

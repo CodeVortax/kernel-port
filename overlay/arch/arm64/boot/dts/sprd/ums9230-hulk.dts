@@ -568,8 +568,9 @@
  * 6H10 board and is not evidence for this phone.
  *
  * Keep both the WCN node and sdio1 disabled until the SDIO boot/upload
- * transport has been tested on hardware: the driver has the polled transport
- * and GNSS readback probe behind off-by-default module parameters.
+ * transport has been tested on hardware: the driver has the polled transport,
+ * GNSS readback probe and GNSS upload/start gates behind off-by-default module
+ * parameters.
  */
 &sdio1 {
 	status = "disabled";
