@@ -367,6 +367,63 @@ def cmd_functions(args) -> int:
     return 0
 
 
+def cmd_path(args) -> int:
+    data = load_image(args.file)
+    words = parse_vectors(data)
+    base = infer_base(words, args.base)
+    size = len(data)
+    md = make_disassembler()
+    root = int(args.addr, 0)
+
+    starts = {thumb_addr(value) for _, value in vector_entries(words, base, size)}
+    branch_pairs = scan_branch_targets(md, data, base)
+    starts.update(target for _, target in branch_pairs)
+    starts.add(root)
+    starts = sorted(a for a in starts if in_image(a, base, size))
+
+    def owner(addr: int) -> int | None:
+        idx = bisect.bisect_right(starts, addr) - 1
+        return idx if idx >= 0 else None
+
+    graph: dict[int, Counter] = {i: Counter() for i in range(len(starts))}
+    for caller, callee in branch_pairs:
+        src = owner(caller)
+        dst = owner(callee)
+        if src is not None and dst is not None and src != dst:
+            graph[src][dst] += 1
+
+    root_idx = owner(root)
+    if root_idx is None:
+        raise SystemExit("start address is outside the image")
+    root_start = starts[root_idx]
+
+    print(f"call path from 0x{root_start:08x} (base 0x{base:08x}, "
+          f"depth {args.depth})")
+    seen: set[int] = set()
+
+    def walk(idx: int, depth: int, prefix: str) -> None:
+        start = starts[idx]
+        if depth == 0:
+            print(f"{prefix}0x{start:08x}")
+            return
+        children = sorted(graph[idx].items(), key=lambda kv: (-kv[1], kv[0]))
+        print(f"{prefix}0x{start:08x} calls={sum(graph[idx].values())} "
+              f"callees={len(children)}")
+        if idx in seen:
+            print(f"{prefix}  (cycle)")
+            return
+        seen.add(idx)
+        for child_idx, count in children[:args.max_children]:
+            walk(child_idx, depth - 1,
+                 prefix + "  " + (f"[{count}x] " if count > 1 else ""))
+        if len(children) > args.max_children:
+            print(f"{prefix}  ... {len(children) - args.max_children} more")
+        seen.remove(idx)
+
+    walk(root_idx, args.depth, "")
+    return 0
+
+
 def cmd_info(args) -> int:
     data = load_image(args.file)
     words = parse_vectors(data)
@@ -495,6 +552,14 @@ def main() -> int:
                        help="only names ending with this suffix (repeatable)")
     files.add_argument("--json", help="write the source-file map as JSON")
     files.set_defaults(func=cmd_files)
+
+    path = sub.add_parser("path", help="show the call tree below an address")
+    path.add_argument("file")
+    path.add_argument("--base", default="auto")
+    path.add_argument("--addr", required=True, help="function entry address")
+    path.add_argument("--depth", type=int, default=3)
+    path.add_argument("--max-children", type=int, default=8)
+    path.set_defaults(func=cmd_path)
 
     args = parser.parse_args()
     return args.func(args)

@@ -745,6 +745,11 @@ control charging.
   `TEMonitor.c`, `A2TController.c`, `MeasExtractor.c`, `TEAcqCtrl.c`,
   `SWTrackingLoop.c`, `Profile2D.c`, `ViterbiController.c` and
   `BBMacros.h`.
+- **Reset path (2026-12-16).** GNSS reset `0x53c2c` branches to `0x50120`;
+  `0x50120` loads SP `0xa3fc0`, calls `0x50a98`, then `0x50128` branches
+  through the literal `0x76515`, so GNSS main is `0x76514`.  WCN reset
+  `0x100318` branches to `0x100128`, which calls `0x100130` and `0x1002a2`
+  in the early runtime/init path.
 - **Initial string/xref map.** `python3 scripts/re/cortexm_fw.py xrefs ...`
   recovered 136 unique printable strings / 355 candidate LDR-literal refs in
   `wcnmodem.bin`, including `sdiom_cp.c`, `scheduler.c`, `vdev_txrx.c`,

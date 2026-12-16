@@ -139,6 +139,10 @@ touched.
   `wcnmodem.bin` upload is gated behind `upload_firmware=0`.  Upload does not
   start the Cortex-M core and SIPC is still not connected.
 - Fixed the `layout` command's all-zero-image formatting edge case.
+- Added `path` to the RE helper (function-level call tree).  GNSS reset
+  follows `0x50120 -> 0x50a98 -> 0x50128`, then the literal branch at
+  `0x50128` loads `0x76515`, i.e. main starts at `0x76514`; WCN reset follows
+  `0x100128 -> 0x100130 -> 0x1002a2`.
 - Added `functions files` to the RE helper: it groups embedded source-file
   strings into address ranges. WCN resolves 11 source files, led by
   `sdiom_cp.c` `0x107150..0x107fc4` (21 refs) and `scheduler.c`
