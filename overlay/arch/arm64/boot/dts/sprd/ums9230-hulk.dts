@@ -14,6 +14,8 @@
 
 /dts-v1/;
 
+#include <dt-bindings/clock/sprd,ums9230-clk.h>
+#include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/usb/pd.h>
@@ -557,77 +559,66 @@
 };
 
 /*
- * Unisoc integrated WCN (Wi-Fi / BT / FM / GNSS, UMW2631 "l6").
+ * Marlin3 Lite SDIO WCN (Wi-Fi / BT / FM / GNSS).
  *
- * Taken from the active dtbo overlay (entry 0) of the stock ROM, which
- * describes this board as "unisoc,integrate_marlin" with a 2 MiB WCN RAM
- * window at 0x87000000 and a 0x74-byte register block at 0x7c00a000. That
- * compatible maps to g_integ_wcn_data { integrated, sipc, l6 } in the vendor
- * driver, i.e. the on-SoC integrated part with SIPC, NOT the Marlin3 Lite
- * SDIO part: sdio1 ("sdio_wifi") is disabled on this board and the only
- * enabled SDIO controller, sdio3, is the eMMC bus.
+ * The C51 uses the Marlin3 Lite SDIO part, not the integrated SIPC WCN.
+ * The live C51 DT has sprd-marlin3 compatible "unisoc,marlin3lite_sdio",
+ * sdhci-name = <&sdio1>, and the Hulk dtbo entries (board id 0x410000)
+ * describe the same node.  The active Android overlay entry 0 is a UIS7863
+ * 6H10 board and is not evidence for this phone.
  *
- * Disabled on purpose: it must not disturb the first hardware boot. Enable it
- * when the WCN bring-up is being tested, one change at a time.
- *
- * Still missing before this can do anything useful:
- *   - vddwcn / dcxo1v8 / vddwifipa supplies: the fork's PMIC node does not
- *     describe those LDOs yet;
- *   - the six syscons the vendor node points at (aon_apb, pmu_apb,
- *     wcncp_aon_apb, wcncp_aon_ahb, pub_apb, wcncp_btwf_ahb): only the
- *     wcncp_* syscon nodes exist in the stock DTS so far;
- *   - the "sprd,sc2355-sipc-wifi" child and the SIPC transport that makes
- *     Wi-Fi associate.
- *
- * The 2 MiB window is already reserved by the base SoC dtsi as
- * wcn_btwf_region (btwf@87000000, 0x240000) along with the SIPC shared pool
- * sipc_wcn_btwf_region (smem@87240000), so this node only describes the
- * device, not the reservation.
+ * Keep both the WCN node and sdio1 disabled until the SDIO boot/upload
+ * transport exists and has been reviewed: the stage-1 driver only validates
+ * firmware and implements the vendor power/reset sequence, behind the
+ * off-by-default auto_power parameter.
  */
+&sdio1 {
+	status = "disabled";
+	bus-width = <4>;
+	no-sd;
+	no-mmc;
+	sprd,name = "sdio_wifi";
+	sprd,sdio-adma;
+	sd-uhs-sdr104;
+	sd-uhs-sdr50;
+	sprd,phy-delay-sd-uhs-sdr104 = <0x7f 0x61 0x5e 0x5e>;
+	sprd,phy-delay-sd-uhs-sdr50 = <0x7f 0x7f 0x8f 0x8f>;
+};
+
 / {
-	cpwcn_btwf: wcn@87000000 {
-		compatible = "unisoc,integrate_marlin";
-		reg = <0x0 0x87000000 0x0 0x200000>,
-		      <0x0 0x7c00a000 0x0 0x74>;
+	sprd_marlin3: sprd-marlin3 {
+		compatible = "unisoc,marlin3lite_sdio";
 
 		/*
-		 * Gate sequence, verbatim from the stock dtbo. Replayed by
-		 * the driver; the syscon each step writes through is not
-		 * described yet, so the driver only logs the steps for now.
+		 * AP GPIOs from the live/Hulk DT.  enable is driven high to
+		 * run the chip: the vendor driver used raw GPIO calls and
+		 * the DT entry was marked active-low, but the vendor level
+		 * sequence ends high.  reset is active-low (asserted low).
 		 */
-		sprd,ctrl-probe-num = <0x1>;
-		sprd,ctrl-reg = <0x9018 0x23a8 0x2818 0x23a8 0x90
-				 0x98 0x0c 0x1410 0x4c 0x0c>;
-		sprd,ctrl-mask = <0x3fff 0x2000000 0x80 0x1000000 0x40000000
-				  0x100f 0x55 0x3000000 0xffffffff 0x55>;
-		sprd,ctrl-value = <0x70 0x2000000 0x80 0x1000000 0x40000000
-				   0x0 0x55 0x3000000 0x7fdc00 0x0>;
-		sprd,ctrl-rw-offset = <0x1000 0x2000 0x2000 0x2000 0x0
-				       0x0 0x0 0x1000 0x0 0x0>;
-		sprd,ctrl-us-delay = <0x3e8 0x3e8 0x3e8 0x7d0 0x3e8
-				      0x3e8 0x3e8 0x3e8 0x3e8 0x3e8>;
-		sprd,ctrl-type = <0x2 0x1 0x1 0x1 0xa 0xa 0x9 0x7 0x9 0x9>;
+		enable-gpios = <&ap_gpio 116 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&ap_gpio 177 GPIO_ACTIVE_LOW>;
+		m2-wakeup-ap-gpios = <&ap_gpio 53 GPIO_ACTIVE_LOW>;
+		m2-to-ap-irq-gpios = <&ap_gpio 52 GPIO_ACTIVE_LOW>;
 
-		/* Shutdown counterpart of the table above. */
-		sprd,ctrl-shutdown-reg = <0x98>;
-		sprd,ctrl-shutdown-mask = <0x1000>;
-		sprd,ctrl-shutdown-value = <0x1000>;
-		sprd,ctrl-shutdown-rw-offset = <0x0>;
-		sprd,ctrl-shutdown-us-delay = <0xa>;
-		sprd,ctrl-shutdown-type = <0xa>;
+		avdd12-supply = <&vddwcn>;
+		avdd33-supply = <&vddwifipa>;
+		dcxo18-supply = <&vddsim2>;
+
+		clocks = <&aon_clk CLK_AUX2>,
+			 <&ext_32k>,
+			 <&aon_gate CLK_AUX2_EB>;
+		clock-names = "clk_32k", "source", "enable";
+
+		sdhci-name = <&sdio1>;
+		firmware-name = "wcnmodem.bin";
 
 		/*
-		 * Vendor names are merlion-chip-en-gpios (AP GPIO 118) and
-		 * merlion-rst-gpios (AP GPIO 117); the driver asks for the
-		 * generic "enable" / "reset" names.		 */
-		enable-gpios = <&ap_gpio 118 GPIO_ACTIVE_HIGH>;
-		reset-gpios = <&ap_gpio 117 GPIO_ACTIVE_HIGH>;
-
-		sprd,file-name = "/odm/firmware/wcnmodem.bin";
-		sprd,file-length = <0x200000>;
-		sprd,apcp-sync-addr = <0x7fdc00>;
-		sprd,firmware-path = "/odm/firmware/";
-
+		 * The live DT also reserves an 8 MiB wcn-mem@87000000 and
+		 * wires memory-region = <&wcn_reserved>.  The pinned fork
+		 * reserves different WCN/SIPC regions for its disabled
+		 * integrated-WCN node, and this stage-1 driver does not use
+		 * the window yet; add the reservation with the SDIO transport.
+		 */
 		status = "disabled";
 	};
 };

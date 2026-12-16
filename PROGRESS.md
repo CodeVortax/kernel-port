@@ -5,7 +5,7 @@ see `AGENTS.md` for the rules.
 
 Status legend: `DONE` · `WIP` · `BLOCKED` · `TODO`
 
-Current date (UTC): **2026-12-15**
+Current date (UTC): **2026-12-16**
 
 ---
 
@@ -38,7 +38,7 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F9 | FocalTech FT8057P touch image | **WIP** | branch `rmx3830/touch-live-wip` @ `10b16c3`; CI `49537634556` green; package `out/touch-test/kernel-test-touch-rmx3830.zip` 37,955,157 B, sha256 `c6847253…`; probe/touch events untested |
 | F10 | SGM41512 charger image | **WIP** | branch `rmx3830/charger-live-wip` @ `54b2a30`; CI `49534631215` green; package `out/charger-test/kernel-test-charger-rmx3830.zip` 37,892,772 B, sha256 `aa0146ee…`; probe/charge cycle untested |
 | F11 | Combined touch + charger image | **WIP** | branch `rmx3830/full-live-wip` @ `3a36f77`; CI `49537675654` green (8m1s); package `out/full-live-test/kernel-test-full-live-rmx3830.zip` 37,958,057 B, sha256 `8ff48fc3…`; both new probes untested |
-| F12 | Vendor RE: Marlin3 Lite WCN/GNSS | **WIP** | branch `rmx3830/re-wcn`; read-only extraction of closed firmware and vendor modules; raw Cortex-M images parsed at link bases `0x00100000` (WCN) and `0x00050000` (GNSS); `cortexm_fw.py` now has `find`/`layout`/`functions`; WCN 3554 entries/13310 BL calls, GNSS 630/3290; first clean-room stage-1 7.1 source added locally (`overlay/drivers/misc/unisoc_wcn/`), no SDIO upload transport yet and not CI-tested |
+| F12 | Vendor RE: Marlin3 Lite SDIO WCN/GNSS | **WIP** | branch `rmx3830/re-wcn`; topology corrected to **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`, `sdio1`, Hulk dtbo entries 15–19); raw Cortex-M images parsed at bases `0x00100000` (WCN) / `0x00050000` (GNSS); `cortexm_fw.py` has `vectors`/`find`/`layout`/`functions`/`files`/`path`; stage-1 driver and DTS corrected locally (node + `sdio1` disabled), no SDIO transport/upload/start/cali yet |
 | F13 | Vendor RE: Mali-G57 GPU | **WIP** | live node `sprd,mali-natt` @ `0x23100000`; vendor Natt driver is ARM Mali Kbase and maps `GPU_ID_PRODUCT_TNAX` to `Mali-G57`; pinned fork already has Panfrost with Bifrost G5x support; no GPU DT node or `CONFIG_DRM_PANFROST` in the overlay yet |
 | F14 | Vendor RE: camera/ISP | **BLOCKED** | generic vendor camera/ISP/CAM source exists in `vendor-dt-modules-5.15/bsp/modules/common/camera`; live sensor slots and CSI/ISP wiring recovered; actual sensor models and vendor camera HAL/modules are not in this workspace, so sensor bring-up cannot start yet |
 
@@ -72,12 +72,88 @@ evidence changes.
 | Input (keys/vibrator) | 55 | **WIP** | `gpio-keys` uses the stock HULK mapping (power PMIC EIC1, vol-up EIC4, vol-down AP GPIO124); `sc27xx-vibra` enabled; both compile; no key event or vibration observed |
 | Touch | 35 | **WIP** | live FT8057P on SPI3 (SPI3 controller now enabled), IRQ AP GPIO 144, reset AP GPIO 146 (AP GPIO/pinctrl now enabled); vendor FTS driver ported and build-green on `rmx3830/touch-live-wip`; probe/touch events untested; legacy GPIO shim now resolves the dynamic gpiochip base |
 | Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
-| Modem / camera / WiFi / GPU | 8 | **WIP** | The C51's WCN is **`unisoc,integrate_marlin`** (on-SoC integrated, SIPC, UMW2631 "l6"), read from the active dtbo overlay — not the Marlin3 Lite SDIO part the earlier analysis assumed. Firmware reaches it through a 2 MiB CPU-visible window at `0x87000000`, not SDIO. `unisoc_wcn_boot` now binds that compatible, maps the window from `reg[0]`, parses and replays the `sprd,ctrl-*` table, and can upload `wcnmodem.bin` behind two off-by-default module parameters; the `wcn@87000000` DT node exists but is `status = "disabled"` and the driver is not CI-built yet. SIPC transport is still missing, so Wi-Fi does not associate. Camera/modem/ISP unstarted; 5.15 GKI modules still cannot load on 7.1. |
+| Modem / camera / WiFi / GPU | 9 | **WIP** | The C51's WCN is **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`): live `sprd-marlin3` node uses `sdhci-name = <&sdio1>` with `sprd,sc2355-sdio-wifi` child and live `sdio1` is `sdio_wifi`; `sdio3` is eMMC. The earlier integrated-Marlin/SIPC claim came from the wrong dtbo entry (UIS7863 entry 0) and is retracted. `unisoc_wcn_boot` is the corrected SDIO stage-1 driver (regulators/clocks/GPIOs, firmware validation, `auto_power=0`; no SDIO transport/upload/start/cali yet); its DTS node and `sdio1` remain disabled pending review. Vendor SDIO transport and the essential `0xf0f0f0f1 -> 0xf0f0f0f2 -> 0xf0f0f0ff` cali/ready handshake are now verified against source and firmware. GNSS upload stays disabled/capped (Q32); camera/modem/ISP unstarted; 5.15 GKI modules cannot load on 7.1. |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
 
 ---
 
-## 2026-12-16 — session 20: extend RE to GPU, WiFi and camera
+## 2026-12-16 — session 21: Marlin3 Lite SDIO topology correction, cali handshake, handoff refresh
+
+**State:** corrected the WCN topology from the erroneous integrated-SIPC branch
+to the authoritative live C51 SDIO DT, verified Claude's re-baseline against
+vendor source, found the missing firmware/host CALI handshake, and rebuilt the
+handoff with precomputed disassembly.  No hardware was touched, no packages
+were published and nothing was pushed.
+
+### Done
+
+- **Topology correction (verified from live DT / dtbo / vendor source).**
+  Live `sprd-marlin3` is `unisoc,marlin3lite_sdio`, `sdhci-name = <&sdio1>`,
+  GPIOs 116/177/53/52, supplies `vddwcn`/`vddwifipa`/`vddsim2`, clocks
+  `aon_clk AUX2`/`ext_32k`/`aon_gate AUX2_EB`, child `wlan` =
+  `sprd,sc2355-sdio-wifi`; live `sdio1` is `sdio_wifi` and `sdio3` is eMMC.
+  Real Hulk dtbo entries 15–19 (board id `0x410000`) use
+  `unisoc,marlin3lite_sdio`; entry 0 is UIS7863 and was misread.  Vendor
+  `sprd_wcn.c` dispatches `unisoc,marlin3lite_sdio` to
+  `g_marlin3lite_sdio_data`/`marlin_probe()`.  Superseded/retracted:
+  session 19/20 integrated claims and commits `31efaa7`, `a9279fb`, `8be332a`.
+- **Code restored/corrected locally.** `overlay/drivers/misc/unisoc_wcn/unisoc_wcn_boot.c`
+  and `Kconfig` are back on the Marlin3 Lite SDIO stage-1 path; `overlay/arch/arm64/boot/dts/sprd/ums9230-hulk.dts`
+  has the corrected `sdio1`/`sprd-marlin3` nodes (both `status = "disabled"`,
+  no upload transport yet).  The DTS was syntax-checked with `dtc` against a
+  copy of the preprocessed board DTS (only pre-existing base warnings).
+- **Vendor SDIO constants/order verified.** Power order in `chip_power_on()`;
+  `sdiohal_ids = {SDIO_DEVICE(0,0)}` is literal 0:0 (not wildcard in
+  mainline `sdio_match_one()`); FBR sysaddr writes `0x15c..0x15f`; payload
+  streamed to func 1 address `0x0f` with 840-byte blocks; `marlin_dt_write_firmware()`
+  uses `sdiohal_dt_write_small_buf(0x40500000,...)`; `write_buffer_size` is
+  64 KiB with 32 KiB fallback; start register `0x40088288` (GNSS
+  `0x40bc8280`); ready poll at `0x405e73b0` up to 201 tries at 3–5 ms.
+- **Found the missing CALI handshake (Q-D answered).** Vendor
+  `pre_btwifi_download_sdio()` calls `marlin_write_cali_data()` before
+  `check_cp_ready()`: it waits for `0xf0f0f0f1` (`SYNC_CALI_WAITING`), writes
+  `tsx_dac_data` (2 bytes at sync+0x18, default `0xffff`), writes
+  `0xf0f0f0f2` (`SYNC_CALI_WRITE_DONE`), then waits for `0xf0f0f0ff`.
+  WCN blob at `0x103db2` (via `b.w 0x103db2` at `0x10122a`) writes
+  `0xf0f0f0f0` → `0xf0f0f0f1`, polls for `0xf0f0f0f2`, calls `0x108d4c`, then
+  writes `0xf0f0f0ff` to CPU `0x1e73b0` = system `0x405e73b0`.
+- **Q32 updated (still open).** GNSS `0x53fc0..0x54443` is real Thumb code
+  (0x483-byte extent), not junk; initial SP `0xa3fc0` minus link base
+  `0x50000` equals `0x53fc0`; `0x2b000..0x30000` and `0x60000..0x88000` are
+  zero; tail `0x88000..0x91802` is printable log text.  Claude's
+  `[0,0x2b000)+[0x30000,0x60000)` segmentation remains inferred/unverified;
+  GNSS upload stays disabled/capped.
+- **RE tooling/docs.** Added `vectors` to `cortexm_fw.py`, added
+  `scripts/re/handoff_analysis.py`, generated precomputed WCN/GNSS dumps
+  (`*_info/vectors/layout/files/boot_path`, full `*_functions_disasm.txt`,
+  `gnss_q32_layout.txt`, `analysis/README.txt`), and updated
+  `docs/DEVICE-FACTS.md` and `work/handoff-rmx3830-re/START-HERE.md` with
+  verified SDIO facts and open questions.  Refreshed staging driver/docs/DTS
+  and regenerated `/sdcard/rmx3830-re-handoff-for-claude.zip` (+ `.sha256`).
+
+### Limits / open
+
+- No hardware test; no WCN SDIO transport, upload, core start or cali/ready
+  implementation in the mainline driver yet.  `sdio1` and the WCN node remain
+  disabled for boot safety.
+- Open: Q32 GNSS map; Q35 real stock SDIO vendor/device IDs; Q36 whether Hulk
+  needs PMIC bound-register writes and any extra pre-start writes; external
+  Claude still lacks Capstone (now served by precomputed text dumps).
+- Local `rmx3830/re-wcn` changes not pushed/CI-run.
+
+### Next actions
+
+1. Have Claude use the refreshed handoff to draft the minimal SDIO transport
+   (probe/rescan `sdio1`, FBR sysaddr + func1 writes, reset/start/cali/ready)
+   gated by off-by-default module parameters; keep GNSS upload disabled.
+2. User runs read-only stock-phone checks if available: SDIO vendor/device IDs
+   (`/sys/bus/sdio/devices/*/vendor`, `device`, `modalias`) for Q35.
+3. Review/compile patch on host or CI only when explicitly requested; then
+   hardware test by user.
+
+---
+
+## 2026-12-16 — session 20: extend RE to GPU, WiFi and camera (partially superseded)
 
 **State:** continued the vendor reverse-engineering line.  The WCN firmware
 tooling now recovers function entries and call targets, and the same evidence
@@ -98,12 +174,12 @@ touched.
   `BBController.c`/`AEController.c`/`TE` code clusters at
   `0x00057344..0x00061e94` and the version function at
   `0x00061a04..0x00061e94`.
-- **GNSS image layout (Q32 evidence).** Nonzero regions are
-  `0x0..0x2b000` (IRAM-sized), a small `0x53000..0x55000` data block near the
-  initial SP (`0xa3fc0`), and `0x88000..0x91802`.  The last region is
-  printable ASCII debug/log text, not Thumb code.  So the file size is not
-  evidence of a contiguous IRAM load, but the loader's exact write length is
-  still unconfirmed.
+- **GNSS image layout (Q32 evidence).** (Corrected in session 21) `0x0..0x2b000`
+  is IRAM-sized; `0x2b000..0x30000` is zero; `0x30000..0x60000` contains a
+  real 0x483-byte Thumb code block at `0x53fc0..0x54443` (not just small
+  data), `0x60000..0x88000` is zero and `0x88000..0x91802` is printable ASCII
+  debug/log text.  The loader's exact write length is still unconfirmed and
+  GNSS upload stays disabled/capped.
 - **GPU.** Live Hulk DT: `gpu@23100000`, compatible `sprd,mali-natt`,
   `gpu-supply = <&vddgpu>`, 3 × GIC SPI 60 IRQs (`JOB`/`MMU`/`GPU`), OPPs
   384/512/614.4/768/850 MHz.  The vendor `gpu/natt` stack is ARM Mali Kbase;
@@ -111,12 +187,12 @@ touched.
   pinned 7.1 fork already contains Panfrost with `arm,mali-bifrost` and
   Bifrost G5x support, but the overlay has no GPU node or
   `CONFIG_DRM_PANFROST` yet.
-- **WiFi.** The active stock DT is the integrated Marlin path
-  (`cpwcn-btwf`, `unisoc,integrate_marlin`) with the Wi-Fi child
-  `sprd,sc2355-sipc-wifi`; `sdio1` is disabled, so the
-  `unisoc,marlin3lite_sdio` node present in the vendor Hulk overlay source
-  cannot probe.  Wi-Fi is therefore the same WCN device and firmware, but its
-  transport is the CPU-visible WCN RAM window plus SIPC, not SDIO.
+- **WiFi — RETRACTED by session 21.** This session incorrectly concluded the
+  C51 was the integrated Marlin/SIPC path from dtbo entry 0 (a UIS7863 6H10
+  overlay).  The authoritative live C51 DT and Hulk entries 15–19 use
+  `unisoc,marlin3lite_sdio` on `sdio1` with a `sprd,sc2355-sdio-wifi` child;
+  `sdio3` is eMMC.  Wi-Fi/BT/GNSS, if/when brought up, travel over SDIO, not
+  SIPC.  See session 21.
 - **Camera.** Vendor `common/camera` source exists (CAM sys, DCAM/ISP, CPP,
   flash, sensor core).  Live DT sensor slots: main `0x20` on i2c0 (reset GPIO
   44, dvdd 77, CSI PHY 2), sub `0x20` on i2c1 (reset 41, CSI PHY 0), main2
@@ -144,10 +220,11 @@ touched.
   `1a571464bc7e8035711f0fff6866a3558de57be09a45e513a7f11307cfaa06d4`).
   It contains `START-HERE.md` (full prompt), the two closed firmware blobs,
   the unstripped vendor `.ko` modules and Hulk INI files, live/stock/mainline
-  DTS references, the current stage-1 driver, the GPL vendor WCN source tree,
-  the `cortexm_fw.py` tool and its xref/function JSON output, and the current
-  `DEVICE-FACTS.md`/`PROGRESS.md`.  The staging tree is ignored under
-  `work/handoff-rmx3830-re/`.
+  DTS references, the stage-1 driver, the GPL vendor WCN source tree,
+  the `cortexm_fw.py` tool and its xref/function JSON output, and the
+  `DEVICE-FACTS.md`/`PROGRESS.md` of that session.  **The session-20 ZIP is
+  stale and must not be used**; session 21 regenerated it with the corrected
+  SDIO topology and precomputed disassembly dumps.
 - Added `path` to the RE helper (function-level call tree).  GNSS reset
   follows `0x50120 -> 0x50a98 -> 0x50128`, then the literal branch at
   `0x50128` loads `0x76515`, i.e. main starts at `0x76514`; WCN reset follows
@@ -216,19 +293,12 @@ than a copy of the 5.15 vendor stack.
   applies cleanly to the pinned fork's `drivers/misc/Kconfig`/`Makefile` and
   the board DTS builds to a DTB with `dtc` with no new warnings, but no kernel
   object has been built.
-- **Transport corrected (2026-12-15).** The board is `unisoc,integrate_marlin`
-  (integrated WCN over SIPC), not `marlin3lite_sdio`. The driver binds the real
-  compatible, maps the 2 MiB window from the node's `reg[0]`, and parses the
-  `sprd,ctrl-*` table. The `wcn@87000000` node exists but is
-  `status = "disabled"`; the window and the SIPC pool are already reserved by
-  the base SoC dtsi (`btwf@87000000`, `smem@87240000`).
-- The control table is parsed, validated and logged but **not yet written**:
-  the six syscons it steps through are not described in the fork's DTS, so
-  writing through them would be guesswork.
-- No SIPC transport, so Wi-Fi does not associate even with upload enabled.
-- Hardware is untouched; no packages, no publishes, no device commands.
-- Q32 (`gnssmodem.bin` larger than the vendor GNSS IRAM constant) is still
-  open; the driver only warns and does not enforce a GNSS maximum.
+- **Transport correction (2026-12-15) — RETRACTED 2026-12-16.** This session
+  temporarily changed the driver to `unisoc,integrate_marlin` (integrated WCN
+  over SIPC) from the wrong dtbo entry 0.  Session 21 restored Marlin3 Lite
+  SDIO (`unisoc,marlin3lite_sdio`, `sdio1`) based on the authoritative live
+  C51 DT and Hulk entries 15–19; the `sprd,ctrl-*`/`0x87000000` path is not
+  C51 hardware.
 
 ### Next actions
 
@@ -1323,9 +1393,11 @@ nothing is journalled before a panic, even though the script had truncated and r
 | ~~Q22~~ | ~~Which charger path does the C51 actually use?~~ **ANSWERED: SGM41512 at I2C2 0x6b, IRQ AP GPIO 133, compatible `oplus,sgm41512`; minimal autonomous driver build-green** | charge safety/termination/JEITA still need Q31 |
 | Q30 | Does the ported FT8057P FTS driver probe on SPI3 (chip ID `0x80570C28`), and does it deliver correct single/multi-touch events? | `rmx3830/touch-live-wip` package; `spi3.0`, input device, `getevent -l`, dmesg |
 | Q31 | Does the SGM41512 accept the 500 mA/1 A/4.2 V settings, charge the battery, terminate and stay within thermal limits? | `rmx3830/charger-live-wip` package; power_supply values, dmesg, USB meter, thermal zones |
-| Q32 | `gnssmodem.bin` is `0x91802` B, larger than `M3L_GNSS_FIRMWARE_MAX_SIZE` `0x2b000`; the raw `request_firmware` path writes `firmware->size` without a max check. What is the actual GNSS SRAM/window on C51? | WCN/GNSS 7.1 loader port; layout scan shows the tail `0x88000..0x91802` is printable debug-string data, not Thumb code |
+| Q32 | `gnssmodem.bin` is `0x91802` B, larger than `M3L_GNSS_FIRMWARE_MAX_SIZE` `0x2b000`; the raw `request_firmware` path writes `firmware->size` without a max check. What is the actual GNSS SRAM/window on C51? | WCN/GNSS 7.1 loader port; verified layout: `0x0..0x2b000` populated, `0x2b000..0x30000` zero, `0x30000..0x60000` has a real Thumb block at `0x53fc0..0x54443`, `0x60000..0x88000` zero, tail `0x88000..0x91802` printable ASCII; Claude's `[0,0x2b000)+[0x30000,0x60000)` split is inferred, not verified. Keep GNSS upload disabled/capped; read back `0x40a7b000..0x40a80000` and `0x40a80000..0x40ab0000` on hardware before enabling |
 | Q33 | Which Mali product ID does the C51 GPU report at runtime? The live node is `sprd,mali-natt`; the vendor driver maps `GPU_ID_PRODUCT_TNAX` to Mali-G57, but the hardware GPU_ID has not been read. | Panfrost GPU bring-up |
 | Q34 | Which camera sensor models are at main `0x20` (i2c0), sub `0x20` (i2c1), main2 `0x43` (i2c1) and sub2 `0x6e` (i2c4)? The live DT only gives the generic `sprd,sensor-*` slots. | camera/ISP bring-up; need `/vendor/lib/modules` sensor modules or camera HAL config |
+| Q35 | What SDIO vendor/device IDs does the Marlin3 Lite function report on stock Android? Vendor `sdiohal_ids` is literal `SDIO_DEVICE(0,0)`, not a wildcard. | mainline SDIO driver ID table; read `/sys/bus/sdio/devices/*/{vendor,device,modalias}` on the stock phone |
+| Q36 | Does Hulk require the vendor PMIC `wcn_avdd12_bound_xtl`/`wcn_wifipa_bound_xtl` bound-register writes, and are there additional pre-start writes beyond the verified start register `0x40088288` and CALI/ready sync handshake? | minimal mainline SDIO boot/transport implementation |
 
 Resolve Q5 (clock rates) and Q8 (reboot cause) with `scripts/collect-device-facts.sh`; Q7
 needs an actual boot of the 7.1 kernel.

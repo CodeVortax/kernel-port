@@ -679,8 +679,33 @@ control charging.
   line.  Local package `out/full-live-test/kernel-test-full-live-rmx3830.zip`
   (sha256 `8ff48fc3…`, 37,958,057 B).
 
-### Vendor reverse engineering — Marlin3 Lite WCN/GNSS (2026-12-15)
+### Vendor reverse engineering — Marlin3 Lite SDIO WCN/GNSS (updated 2026-12-16)
 
+- **Topology correction (verified 2026-12-16).** The C51 is **Marlin3 Lite
+  SDIO** (`unisoc,marlin3lite_sdio`), **not** the integrated Marlin/SIPC part:
+  - The authoritative live C51 DT has a `sprd-marlin3` node with
+    `compatible = "unisoc,marlin3lite_sdio"`, `sdhci-name = <&sdio1>`,
+    `enable-gpios = <&ap_gpio 116 ...>`, `reset-gpios = <&ap_gpio 177 ...>`,
+    `m2-wakeup-ap-gpios = <&ap_gpio 53 ...>`,
+    `m2-to-ap-irq-gpios = <&ap_gpio 52 ...>`, supplies `avdd12` (`vddwcn`),
+    `avdd33` (`vddwifipa`) and `dcxo18` (`vddsim2`), clocks
+    `clk_32k`/`source`/`enable` (`aon_clk AUX2`, `ext_32k`,
+    `aon_gate AUX2_EB`), and children `gnss`, `sprd-mtty`,
+    `sprd-fm` and `wlan` with `compatible = "sprd,sc2355-sdio-wifi"`.
+  - Live `sdio1` (`sdio@201b0000`) is `status = "okay"` with
+    `sprd,name = "sdio_wifi"`; `sdio3` (`sdio@201d0000`) is
+    `sprd,name = "sdio_emmc"` (eMMC, not WCN).
+  - The real Hulk dtbo entries are 15..19 (board id `0x410000`), which use
+    `unisoc,marlin3lite_sdio`.  Overlay entry 0 is a UIS7863 6H10 board and
+    is not evidence for the C51.  Earlier session-20/commit claims that the
+    C51 is `unisoc,integrate_marlin` + SIPC (including the
+    `0x87000000`/`sprd,ctrl-*` analysis in `31efaa7`, `a9279fb`, `8be332a`)
+    are retracted.
+  - Vendor `sprd_wcn.c` maps `unisoc,marlin3lite_sdio` to
+    `g_marlin3lite_sdio_data` and dispatches `marlin_probe()`, not the
+    integrated `wcn_probe()` path.  The corrected mainline DTS keeps both
+    `sdio1` and the `sprd-marlin3` node disabled until the SDIO boot/upload
+    transport exists and is reviewed.
 - **Live blobs pulled read-only.** From the rooted C51: `/odm/firmware/wcnmodem.bin`
   is 947,120 B (`0xe73b0`) and `/odm/firmware/gnssmodem.bin` is 595,970 B
   (`0x91802`); Hulk INI files are `wifi_board_config_hulk.ini` and
@@ -708,23 +733,90 @@ control charging.
   so the `/odm/firmware` firmware-class path is relevant.  `M3L_GNSS_FIRMWARE_MAX_SIZE`
   is `0x2b000` while the live raw GNSS file is `0x91802`; the raw path does not
   enforce that max (Q32).
-- **Live DT memory windows.** `sprd,btwf-ram = <0x100000 0xe7400 0x40400000>`
-  is the CPU-local WCN RAM range plus the `0x40400000` system offset, i.e.
-  system `0x40500000..0x405e7400`; this matches `CP_START_ADDR`.  The GNSS
-  dump node gives `gnss-iram = <0x40a50000 0x2b000>`, `gnss-dram =
-  <0x40a80000 0x30000>` and `gnss-te-mem = <0x40e40000 0x30000>`.
+- **Live DT memory windows.** The live `sprd-marlin3` dump child describes
+  `sprd,btwf-ram = <0x100000 0xe7400 0x40400000>` (the last tuple cell is a
+  type tag), matching system `CP_START_ADDR` `0x40500000..0x405e7400`; the
+  GNSS dump child gives `gnss-iram = <0x40a50000 0x2b000>`,
+  `gnss-dram = <0x40a80000 0x30000>` and `gnss-te-mem =
+  <0x40e40000 0x30000>`.  These are WCN/GNSS system addresses used by the
+  SDIO transport/register protocol, not a CPU-visible upload window.  The
+  live node also reserves an 8 MiB `wcn-mem@87000000` `memory-region`; it is
+  not the SDIO data path.
+- **SDIO transport (verified in vendor source 2026-12-16).**
+  - `sdiohal_main.c` registers the SDIO function driver with literal
+    `{SDIO_DEVICE(0, 0)}`, i.e. vendor/device `0x0000:0x0000`, not a wildcard
+    in mainline's `sdio_match_one()`.  The real SDIO vendor/device IDs
+    reported by the stock phone are still unread (open question Q35); a new
+    mainline driver must either use the measured IDs or explicitly bind with
+    `SDIO_ANY_ID` only on the `sdio1` controller after review.
+  - Vendor `sdiohal_dt_write_small_buf(0x40500000, ...)` writes the raw WCN
+    image: `sdiohal_dt_set_addr()` writes the 32-bit system address little
+    endian to function 0 FBR bytes `0x15c`, `0x15d`, `0x15e`, `0x15f`; the
+    payload is then streamed to function 1 address `0x0f` with
+    `sdio_memcpy_toio()` using a `SDIOHAL_BLK_SIZE = 840` block size.
+  - `marlin_dt_write_firmware()` calls `sdiohal_dt_write_small_buf()` for
+    `unisoc_wcn_sdio`; `alloc_write_buffer()` allocates 64 KiB scratch,
+    falling back to 32 KiB.
+  - `marlin_start_run()` reads 4 bytes at `0x40088288`, clears bit 0, writes
+    it back, and re-reads it; GNSS uses `0x40bc8280` similarly.  Ready check
+    `check_cp_ready()` reads the full `struct wcn_sync_info_t` at
+    `0x405e73b0` up to 201 times (`i <= 200`) with 3–5 ms sleeps and checks
+    `init_status == SYNC_ALL_FINISHED` (`0xf0f0f0ff`).
+- **Firmware CALI/ready handshake (verified 2026-12-16; closes old Q-D).**
+  Vendor `pre_btwifi_download_sdio()` runs `btwifi_download_firmware()` →
+  `marlin_start_run()` → `marlin_write_cali_data()` → `check_cp_ready()`.
+  `marlin_write_cali_data()` polls `get_sync_addr()` (`0x405e73b0`) up to 66
+  times for `SYNC_CALI_WAITING` (`0xf0f0f0f1`), writes the 2-byte
+  `tsx_dac_data` at the `struct wcn_sync_info_t` field offset (0x18; default
+  `0xffff` from `marlin_tsx_cali_data_get()`), writes
+  `SYNC_CALI_WRITE_DONE` (`0xf0f0f0f2`) to `0x405e73b0`, and only then can
+  `check_cp_ready()` observe `0xf0f0f0ff`.
+  The WCN blob confirms the firmware side at `0x00103db2` (entered by the
+  `b.w 0x103db2` at `0x0010122a`): it writes `0xf0f0f0f0` then `0xf0f0f0f1`
+  to CPU address `0x001e73b0` (system `0x405e73b0`), loops up to 0x96 times
+  polling for `0xf0f0f0f2`, calls `0x00108d4c` after the host acknowledges,
+  then writes `0xf0f0f0ff`.  Literal pool slots at file offsets `0x3dfc`,
+  `0xe5c8`, `0xe5cc` hold `0x001e73b0`; `0x3e00` holds `0xf0f0f0f1`.
+  Therefore a minimal transport that only uploads, clears reset, and polls
+  `check_cp_ready()` will time out; it must implement this cali wait/ack.
+- **Power-on sequence (verified in `chip_power_on()`/`marlin_set_power()`).**
+  Vendor `chip_power_on()` order: `marlin_avdd18_dcxo_enable(true)` (1.8 V
+  `vddsim2`/`dcxo18`), `marlin_clk_enable(true)`, digital power
+  (`vddwcn`/`dvdd12`), `marlin_chip_en()` pulse low 1 ms then high 1 ms,
+  sleep 4–5 ms, release active-low reset high, `marlin_analog_power_enable()`
+  (avdd12 1.2 V; includes a 4–5 ms delay), bound-PMIC `xtl` write, 50–60 µs,
+  `wifipa_enable(1)` (avdd33 3.3 V; itself sleeps 4–5 ms first), bound-PMIC
+  `wifipa` write, then rescan `sdio1` with timeout `CARD_DETECT_WAIT_MS =
+  3000` ms.  The vendor first-boot `marlin_power_wq` (after 500 ms) calls
+  `marlin_set_power(WCN_AUTO, true)`: first auto-download GNSS (for
+  calibration backup), then BTWF, then power off; normal subsystem on-demand
+  paths download BTWF (and GNSS for the GNSS/AUTO+N79 case).  The mainline
+  stage-1 driver currently models the regulator/clock/GPIO sequence behind
+  off-by-default `auto_power`, but does not yet perform the vendor PMIC
+  bound-register writes, SDIO rescan, upload, start, cali, or ready poll.
+  Open items: exact PMIC bound writes needed on Hulk, real stock SDIO IDs,
+  whether extra pre-start registers are needed, and GNSS upload mapping (Q32).
 - **License / RE boundary.** The vendor kernel-side WCN source is
   `SPDX-License-Identifier: GPL-2.0-only`; the Cortex-M firmware blobs remain
   proprietary and are not redistributed.  The first clean-room stage-1 7.1
   source is `overlay/drivers/misc/unisoc_wcn/unisoc_wcn_boot.c`, also
   GPL-2.0-only; it validates the raw vector images but does not upload them.
-- **Firmware layout (2026-12-16).** WCN is `0xe73b0` B with the last nonzero
-  byte at `0xe6c33`; its largest all-zero runs are `0xf000..0x1d000`,
-  `0x84000..0x9e000` and `0xcc000..0xdc000`.  GNSS is `0x91802` B with
-  nonzero regions `0x0..0x2b000`, `0x53000..0x55000` and
-  `0x88000..0x91802`; the last region is printable ASCII debug/log text, not
-  Thumb code.  The GNSS loader's exact write length is therefore still
-  unresolved even though the file's IRAM-sized front section is clear.
+- **Firmware layout / Q32 (updated 2026-12-16).** WCN is `0xe73b0` B with the
+  last nonzero byte at `0xe6c33`; its largest all-zero runs are
+  `0xf000..0x1d000`, `0x84000..0x9e000` and `0xcc000..0xdc000`.  GNSS is
+  `0x91802` B: `0x0..0x2b000` has 159,849 nonzero bytes, `0x2b000..0x30000`
+  is all zero, `0x30000..0x60000` has only 1,086 nonzero bytes but includes a
+  real Thumb-code block at `0x53fc0..0x54443` (0x483-byte extent starting
+  `2d e9 f0 41 80 46 ...`; its start equals initial SP `0xa3fc0` minus link
+  base `0x50000`), `0x60000..0x88000` is all zero, and `0x88000..0x91802` is
+  38,914 bytes of printable ASCII (log/format strings, not Thumb).  The
+  `0x53fc0` block is code and must not be assumed unused.  Vendor
+  `gnss_download_firmware()` writes the whole file from `0x40a50000` without
+  enforcing `M3L_GNSS_FIRMWARE_MAX_SIZE = 0x2b000`; Claude's proposed safe
+  segmentation `[0, 0x2b000)` + `[0x30000, 0x60000)` is **inferred, not
+  hardware-verified**.  Keep GNSS upload disabled/capped until the real
+  IRAM/DRAM map is confirmed (candidate readback after reset release:
+  `0x40a7b000..0x40a80000` gap and `0x40a80000..0x40ab0000` DRAM).
 - **Function map (2026-12-16).** `scripts/re/cortexm_fw.py functions`
   discovers vector handlers plus Thumb BL/BLX targets.  WCN: 3554 entries,
   13,310 calls and 355 string refs; GNSS: 630 entries, 3290 calls and 166
@@ -765,38 +857,6 @@ control charging.
   and `bsp/unisoc_wcn_bsp`); the closed portions are the Cortex-M firmware and
   board configuration.  The pinned fork's `drivers/net/wireless/unisoc` is the
   unrelated integrated-SIPC WCN path, not the C51 Marlin3 Lite SDIO stack.
-- **The C51 is `integrate_marlin`, not `marlin3lite_sdio` (verified 2026-12-15).**
-  The active overlay in `dtbo.img` (entry 0) puts the WCN node at
-  `/fragment@…/__overlay__/cpwcn-btwf` with `compatible =
-  "unisoc,integrate_marlin"` and `sprd,name = "wcn_btwf"`; GNSS is
-  `unisoc,integrate_gnss`. In the vendor driver `sprd_wcn.c`, that compatible
-  maps to `g_integ_wcn_data` = `{ integrated, sipc, l6 }` — the **on-SoC
-  integrated** WCN with SIPC, the UMW2631 ("l6") family. It does **not** map to
-  `g_marlin3lite_sdio_data` (`{ sdio, slp, m3lite }`). The earlier "Marlin3 Lite
-  SDIO" reading came from the firmware version string
-  (`Project Version:sc2355_marlin3_lite`), which is a *firmware* name and not
-  the boot transport. `get_cp_start_addr()` therefore returns
-  `INTEG_CP_START_ADDR`, not `CP_START_ADDR`.
-- **`unisoc,marlin3lite_sdio` would never probe.** `sdio1` (`sdio@201b0000`,
-  `sprd,name = "sdio_wifi"`) is `status = "disabled"` in the stock board DTB and
-  is not enabled by overlay 0; the only SDIO controller that is up is `sdio3`
-  (`sdio@201d0000`) and it is `sprd,name = "sdio_emmc"`. The
-  `…/201d0000.sdio/by-name/wcnmodem` path in `sprd,file-name` is a partition
-  label on the eMMC bus, not a WCN data transport.
-- **What the integrated path needs instead.** `reg = <0x00 0x87000000 0x00
-  0x200000 0x00 0x7c00a000 0x00 0x74>`: a 2 MiB reserved RAM window at
-  `0x87000000` (matching `/reserved-memory/wcn-mem@87000000`) plus a 0x74-byte
-  register block at `0x7c00a000`. The upload path is
-  `wcn_write_data_to_phy_addr()` → `wcn_mem_ram_vmap_nocache()` +
-  `memcpy_toio`, i.e. a **CPU-visible memory window write**, not SDIO block
-  writes. Control comes from `sprd,ctrl-reg/mask/value/rw-offset/type` tables
-  over five syscons (`aon_apb`, `pmu_apb`, `wcncp_aon_apb`, `wcncp_aon_ahb`,
-  `pub_apb`, `wcncp_btwf_ahb`), with `merlion-chip-en-gpios` = AP GPIO 0x76
-  (118), `merlion-rst-gpios` = AP GPIO 0x75 (117) and `xtal-26m-type-sel-gpios`
-  = AP GPIO 0xad (173). Supplies: `vddwcn` (LDO_VDDWCN), `dcxo1v8` (vddsim2),
-  `vddwifipa`. Wi-Fi then binds over SIPC via the child node
-  `sprd,sc2355-sipc-wifi` at `0x87380000` (2.5 MiB).
-
 ### GPU (vendor Mali-Natt)
 
 - **Live Hulk node.** `gpu@23100000`, compatible `sprd,mali-natt`,

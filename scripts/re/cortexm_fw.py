@@ -444,6 +444,25 @@ def cmd_info(args) -> int:
     return 0
 
 
+def cmd_vectors(args) -> int:
+    data = load_image(args.file)
+    words = parse_vectors(data)
+    base = infer_base(words, args.base)
+    entries = vector_entries(words, base, len(data))
+    print(f"file        : {args.file}")
+    print(f"size        : {len(data)} (0x{len(data):x})")
+    print(f"link base   : 0x{base:08x}")
+    print(f"initial SP  : 0x{entries[0][1]:08x}")
+    for idx, value in entries[1:]:
+        if idx < 16:
+            name = EXC_NAMES[idx]
+        else:
+            name = f"irq{idx - 16}"
+        print(f"slot {idx:3d} {name:<10}: raw 0x{value:08x} "
+              f"target 0x{thumb_addr(value):08x}")
+    return 0
+
+
 def cmd_disasm(args) -> int:
     data = load_image(args.file)
     base = infer_base(parse_vectors(data), args.base)
@@ -508,6 +527,11 @@ def main() -> int:
     info.add_argument("file")
     info.add_argument("--base", default="auto", help="link base, or 'auto'")
     info.set_defaults(func=cmd_info)
+
+    vectors = sub.add_parser("vectors", help="print all vector table slots")
+    vectors.add_argument("file")
+    vectors.add_argument("--base", default="auto")
+    vectors.set_defaults(func=cmd_vectors)
 
     dis = sub.add_parser("disasm", help="disassemble from an address")
     dis.add_argument("file")

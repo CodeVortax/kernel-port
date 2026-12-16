@@ -1,21 +1,23 @@
 # SPDX-License-Identifier: GPL-2.0-only
 config UNISOC_WCN_BOOT
-	tristate "Unisoc integrated WCN/GNSS boot and firmware upload"
+	tristate "Unisoc Marlin3 Lite SDIO WCN/GNSS stage-1 boot and firmware validation"
 	depends on OF && COMMON_CLK && REGULATOR && FW_LOADER
 	select REGMAP
 	help
-	  Stage-1 clean-room boot driver for the Unisoc integrated WCN
-	  subsystem (Wi-Fi/BT/FM/GNSS, UMW2631 family) used on UMS9230
-	  boards such as the Realme C51.
+	  Stage-1 clean-room boot driver for the Unisoc Marlin3 Lite SDIO
+	  WCN subsystem (Wi-Fi/BT/FM/GNSS) used on UMS9230 boards such as
+	  the Realme C51 (RMX3830).
 
-	  The driver binds the "unisoc,integrate_marlin" node, acquires the
-	  board regulators, clocks and GPIOs, replays the sprd,ctrl-* register
-	  tables, and can copy the raw Cortex-M firmware into the WCN RAM
-	  window given by the node's first reg entry.
+	  The driver binds the "unisoc,marlin3lite_sdio" node, acquires the
+	  board regulators, clocks and GPIOs, implements the observed
+	  power-on/reset/power-off ordering, and validates the raw Cortex-M
+	  firmware images.  It does not implement the SDIO boot/upload
+	  transport yet, so it neither uploads the firmware nor starts the
+	  WCN or GNSS cores.
 
-	  The upload runs only with the upload_firmware module parameter, which
-	  defaults to off, and it does not start the Cortex-M core or bring up
-	  SIPC: Wi-Fi does not associate with this driver alone.
+	  Power-on runs only with the auto_power module parameter, which
+	  defaults to off.  Wi-Fi/BT/FM/GNSS do not work with this driver
+	  alone.
 
 	  To compile this driver as a module, choose M here: the module will be
 	  called unisoc_wcn_boot.
