@@ -38,7 +38,7 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F9 | FocalTech FT8057P touch image | **WIP** | branch `rmx3830/touch-live-wip` @ `10b16c3`; CI `49537634556` green; package `out/touch-test/kernel-test-touch-rmx3830.zip` 37,955,157 B, sha256 `c6847253…`; probe/touch events untested |
 | F10 | SGM41512 charger image | **WIP** | branch `rmx3830/charger-live-wip` @ `54b2a30`; CI `49534631215` green; package `out/charger-test/kernel-test-charger-rmx3830.zip` 37,892,772 B, sha256 `aa0146ee…`; probe/charge cycle untested |
 | F11 | Combined touch + charger image | **WIP** | branch `rmx3830/full-live-wip` @ `3a36f77`; CI `49537675654` green (8m1s); package `out/full-live-test/kernel-test-full-live-rmx3830.zip` 37,958,057 B, sha256 `8ff48fc3…`; both new probes untested |
-| F12 | Vendor RE: Marlin3 Lite SDIO WCN/GNSS | **WIP** | branch `rmx3830/re-wcn`; topology corrected to **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`, `sdio1`, Hulk dtbo entries 15–19); raw Cortex-M images parsed at bases `0x00100000` (WCN) / `0x00050000` (GNSS); `cortexm_fw.py` has `vectors`/`find`/`layout`/`functions`/`files`/`path`; stage-1 driver and DTS corrected locally (node + `sdio1` disabled), no SDIO transport/upload/start/cali yet |
+| F12 | Vendor RE: Marlin3 Lite SDIO WCN/GNSS | **WIP** | branch `rmx3830/re-wcn`; topology corrected to **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`, `sdio1`, Hulk dtbo entries 15–19); raw Cortex-M images parsed at bases `0x00100000` (WCN) / `0x00050000` (GNSS); `cortexm_fw.py` has `vectors`/`find`/`layout`/`functions`/`files`/`path`; stage-2 polled SDIO boot transport (FBR sysaddr, 840-byte CMD53, upload, reset, CALI, ready) integrated into `overlay/drivers/misc/unisoc_wcn/` behind default-off gates; DTS `sdio1`/WCN node still disabled; compile and hardware test pending |
 | F13 | Vendor RE: Mali-G57 GPU | **WIP** | live node `sprd,mali-natt` @ `0x23100000`; vendor Natt driver is ARM Mali Kbase and maps `GPU_ID_PRODUCT_TNAX` to `Mali-G57`; pinned fork already has Panfrost with Bifrost G5x support; no GPU DT node or `CONFIG_DRM_PANFROST` in the overlay yet |
 | F14 | Vendor RE: camera/ISP | **BLOCKED** | generic vendor camera/ISP/CAM source exists in `vendor-dt-modules-5.15/bsp/modules/common/camera`; live sensor slots and CSI/ISP wiring recovered; actual sensor models and vendor camera HAL/modules are not in this workspace, so sensor bring-up cannot start yet |
 
@@ -72,8 +72,54 @@ evidence changes.
 | Input (keys/vibrator) | 55 | **WIP** | `gpio-keys` uses the stock HULK mapping (power PMIC EIC1, vol-up EIC4, vol-down AP GPIO124); `sc27xx-vibra` enabled; both compile; no key event or vibration observed |
 | Touch | 35 | **WIP** | live FT8057P on SPI3 (SPI3 controller now enabled), IRQ AP GPIO 144, reset AP GPIO 146 (AP GPIO/pinctrl now enabled); vendor FTS driver ported and build-green on `rmx3830/touch-live-wip`; probe/touch events untested; legacy GPIO shim now resolves the dynamic gpiochip base |
 | Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
-| Modem / camera / WiFi / GPU | 9 | **WIP** | The C51's WCN is **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`): live `sprd-marlin3` node uses `sdhci-name = <&sdio1>` with `sprd,sc2355-sdio-wifi` child and live `sdio1` is `sdio_wifi`; `sdio3` is eMMC. The earlier integrated-Marlin/SIPC claim came from the wrong dtbo entry (UIS7863 entry 0) and is retracted. `unisoc_wcn_boot` is the corrected SDIO stage-1 driver (regulators/clocks/GPIOs, firmware validation, `auto_power=0`; no SDIO transport/upload/start/cali yet); its DTS node and `sdio1` remain disabled pending review. Vendor SDIO transport and the essential `0xf0f0f0f1 -> 0xf0f0f0f2 -> 0xf0f0f0ff` cali/ready handshake are now verified against source and firmware. GNSS upload stays disabled/capped (Q32); camera/modem/ISP unstarted; 5.15 GKI modules cannot load on 7.1. |
+| Modem / camera / WiFi / GPU | 13 | **WIP** | The C51's WCN is **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`): live `sprd-marlin3` node uses `sdhci-name = <&sdio1>` with `sprd,sc2355-sdio-wifi` child and live `sdio1` is `sdio_wifi`; `sdio3` is eMMC. The earlier integrated-Marlin/SIPC claim came from the wrong dtbo entry (UIS7863 entry 0) and is retracted. `unisoc_wcn_boot` now includes the stage-2 polled SDIO transport (FBR sysaddr, func1 upload, reset release, CALI/ready) behind default-off `sdio_transport`/`sdio_readback`/`upload_firmware`/`start_core` gates; its DTS node and `sdio1` remain disabled; no compile or hardware test yet. Vendor SDIO transport and the essential `0xf0f0f0f1 -> 0xf0f0f0f2 -> 0xf0f0f0ff` cali/ready handshake are verified against source and firmware. GNSS upload stays disabled/capped (Q32); camera/modem/ISP unstarted; 5.15 GKI modules cannot load on 7.1. |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
+
+---
+
+## 2026-12-16 — session 23: integrate stage-2 polled SDIO boot transport
+
+**State:** Imported Claude's stage-2 draft driver and Kconfig into
+`overlay/drivers/misc/unisoc_wcn/` and fixed the review issues before
+compile/hardware validation.  DTS remains unchanged (`sdio1` and the WCN
+node are still disabled); no hardware was touched.
+
+### Done
+
+- **Imported stage-2 transport.** `unisoc_wcn_boot.c` now has the polled
+  SDIO transport: function-0 FBR system-address writes (`0x15c..0x15f`),
+  function-1 CMD53 at address `0x0f` with 840-byte blocks/64 KiB bounce
+  (32 KiB fallback), `wcnmodem.bin` upload to `0x40500000` capped at
+  `0xe73b0` with signed `BTHD` refusal, reset release at `0x40088288`,
+  CALI handshake at sync+`0x18`/`0x405e73b0`, and 201-poll ready check.
+  All hardware paths stay behind default-off module parameters
+  (`auto_power`, `sdio_transport`, `sdio_readback`, `upload_firmware`,
+  `start_core`); GNSS upload/start remains absent.
+- **Kconfig** now depends on `MMC`.
+- **Fixes applied after review:**
+  - call `sdio_disable_func()` if block-size setup fails after enable;
+    precheck `host->max_blk_size >= 840` and log host/func block sizes
+    (`Q41` test data);
+  - serialize instance binding/removal with a global mutex and reject SDIO
+    probes after platform removal; schedule boot work under the instance
+    lock;
+  - platform `remove()` now detaches the SDIO function via
+    `device_release_driver()` before devres state is freed, preventing a
+    UAF on platform-unbind-while-SDIO-bound;
+  - `sdio_remove()` warns if `sdio_disable_func()` fails.
+- `git diff --check` clean. No local build (Termux has no cross toolchain);
+  push triggers the overlay CI build, then hardware testing still requires a
+  user-flashed local DT overlay with `broken-cd` as documented in Q38.
+- Pushed `rmx3830/re-wcn` to `origin` (no handoff ZIP regeneration).
+
+### Limits / open
+
+- Q37 stub works on current 7.1 but remains an upstream-quality cleanup;
+  Q38 card detect/rescan and skipped vendor pre-start steps; Q39/Q40 CALI
+  delay/`0x108d4c`; Q41 `sdhci-sprd` 840-byte/SDR support; Q42 GPIO polarity.
+- Next: check the CI compile result; fix any kernel-build errors; build a
+  local test overlay enabling the WCN node + `sdio1` with `broken-cd`, then
+  run the user hardware steps one gate at a time with GNSS disabled.
 
 ---
 
@@ -1463,7 +1509,7 @@ nothing is journalled before a panic, even though the script had truncated and r
 | Q34 | Which camera sensor models are at main `0x20` (i2c0), sub `0x20` (i2c1), main2 `0x43` (i2c1) and sub2 `0x6e` (i2c4)? The live DT only gives the generic `sprd,sensor-*` slots. | camera/ISP bring-up; need `/vendor/lib/modules` sensor modules or camera HAL config |
 | Q35 | What SDIO vendor/device IDs does the Marlin3 Lite function report on stock Android? Vendor `sdiohal_ids` is literal `SDIO_DEVICE(0,0)`, not a wildcard. | mainline SDIO driver ID table; read `/sys/bus/sdio/devices/*/{vendor,device,modalias}` on the stock phone |
 | Q36 | Does Hulk require the vendor PMIC `wcn_avdd12_bound_xtl`/`wcn_wifipa_bound_xtl` bound-register writes, and are there additional pre-start writes beyond the verified start register `0x40088288` and CALI/ready sync handshake? | minimal mainline SDIO boot/transport implementation |
-| Q37 | Stage-2 uses a zeroed fake `struct sdio_func` (`card` set, `num=0`) for function-0 CMD52 FBR writes. Linux 7.1 `sdio_writeb()`/`sdio_readb()` only use `card`/`num`, so it works now, but relies on core-private helper behavior; upstream-quality path should export a small core helper or be documented. | WCN stage-2 integration/code review |
+| Q37 | Stage-2 uses a zeroed fake `struct sdio_func` (`card` set, `num=0`) for function-0 CMD52 FBR writes. Linux 7.1 `sdio_writeb()`/`sdio_readb()` only use `card`/`num`, so the integrated stage-2 code works now, but relies on core-private helper behavior; upstream-quality path should export a small core helper or be documented. | WCN stage-2 upstream cleanup/code review |
 | Q38 | How should `sdio1` detect/rescan the newly powered WCN card without a local `broken-cd` overload? Also, are the skipped vendor pre-start calls (`sdio_pub_int_btwf_en0`, `slp_mgr_reset`, `check_cp_clock_mode`, `mem_pd_save_bin`) needed for M3L boot? | WCN stage-2 hardware test/transport design |
 | Q39 | What is the unit of the firmware delay at `0x102eea(1000)`, and does the host's 66-poll CALI wait overlap the firmware's 150-poll wait for `0xf0f0f0f2`? | CALI/ready timing validation |
 | Q40 | What is the role of firmware function `0x108d4c` called after the CALI wait fall-through? | CALI handshake understanding |
