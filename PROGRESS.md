@@ -139,6 +139,15 @@ touched.
   `wcnmodem.bin` upload is gated behind `upload_firmware=0`.  Upload does not
   start the Cortex-M core and SIPC is still not connected.
 - Fixed the `layout` command's all-zero-image formatting edge case.
+- Created a self-contained handoff package for external Claude review at
+  `/sdcard/rmx3830-re-handoff-for-claude.zip` (2.5 MiB, sha256
+  `1a571464bc7e8035711f0fff6866a3558de57be09a45e513a7f11307cfaa06d4`).
+  It contains `START-HERE.md` (full prompt), the two closed firmware blobs,
+  the unstripped vendor `.ko` modules and Hulk INI files, live/stock/mainline
+  DTS references, the current stage-1 driver, the GPL vendor WCN source tree,
+  the `cortexm_fw.py` tool and its xref/function JSON output, and the current
+  `DEVICE-FACTS.md`/`PROGRESS.md`.  The staging tree is ignored under
+  `work/handoff-rmx3830-re/`.
 - Added `path` to the RE helper (function-level call tree).  GNSS reset
   follows `0x50120 -> 0x50a98 -> 0x50128`, then the literal branch at
   `0x50128` loads `0x76515`, i.e. main starts at `0x76514`; WCN reset follows
