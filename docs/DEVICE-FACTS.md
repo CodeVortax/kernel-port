@@ -919,10 +919,33 @@ control charging.
   is ARM Mali Kbase; `mali_kbase_core_linux.c` maps `GPU_ID_PRODUCT_TNAX` to
   the string `Mali-G57`.  This is a driver table, not a read of the C51's
   `GPU_ID` register; the actual product ID is still unverified (Q33).
-- **7.1 side.** The pinned fork already has `drivers/gpu/drm/panfrost` with
-  `arm,mali-bifrost` OF matching and Kconfig help for Bifrost `G5x`.  The
-  overlay currently has no GPU DT node and does not enable
-  `CONFIG_DRM_PANFROST`.
+- **Pinned fork GPU support.** `fork-base-src` @ `4a5b97b8` already carries a
+  disabled `gpu@23100000` node in `ums9230.dtsi:756-771` with compatible
+  `"sprd,ums9230-mali", "arm,mali-valhall-jm"`, `gpu_clk` core/mem/sys clocks,
+  `power-domains = <&pmu UMS9230_POWER_DOMAIN_GPU_TOP>`, and the GPU core reset.
+  `arm,mali-bifrost.yaml` lists `sprd,ums9230-mali`, and
+  `drivers/gpu/drm/panfrost/panfrost_drv.c` matches both `arm,mali-valhall-jm`
+  and `sprd,ums9230-mali` (`default_pm_rt_data`).  The SoC power-domain data
+  is in `drivers/pmdomain/sprd/ums9230-pm-domains.h` (`SPRD_PM_DOMAINS`).
+- **Overlay gap.** `overlay/arch/arm64/boot/dts/sprd/ums9230-hulk.dts` does not
+  enable `&gpu`, and `ums9230-hulk.fragment` sets neither `CONFIG_DRM_PANFROST`
+  nor `CONFIG_SPRD_PM_DOMAINS`.  The fork `defconfig` has
+  `CONFIG_DRM_PANFROST=m`; the CI builds `Image` + `dtbs` only, so the C51
+  fragment needs `=y` for a built-in Panfrost.
+- **Same-SoC upstream reference.** The public `ums9230-mainline/linux` fork
+  (branch `ums9230`) uses the same GPU node; its Reeder S19 Max Pro S board
+  enables it with `mali-supply = <&vddgpu>; status = "okay";`.  The binding
+  addition is commit `3c5123b3d38745495414621f9a60ad5d24933a42`, and the FOSDEM
+  2026 Jolla C2 talk documents mainline UMS9230/T606 support.  These are
+  references, not C51 hardware verification; see `docs/RESEARCH-GPU.md`.
+- **Stock vs mainline properties.** Stock uses `gpu-supply`, vendor DVFS
+  syscons, `system-coherency = <31>`, `gpu_bin` eFuse bits and an
+  `operating-points` table; mainline Panfrost expects `mali-supply`, clocks,
+  power domains and reset.  Panfrost devfreq also reads an optional
+  `nvmem-cells`/`speed-bin` (stock uses `gpu_bin` eFuse `0x1b`, bits 3..5), but
+  the fork's efuse cell/provider mapping still needs checking.  The Hulk DTS
+  notes the fork describes T606 while the C51 is T612 (`UMS9230H`); GPU/CPU OPP
+  and rail differences remain open.
 
 ### Camera / ISP
 

@@ -39,7 +39,7 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F10 | SGM41512 charger image | **WIP** | branch `rmx3830/charger-live-wip` @ `54b2a30`; CI `49534631215` green; package `out/charger-test/kernel-test-charger-rmx3830.zip` 37,892,772 B, sha256 `aa0146ee…`; probe/charge cycle untested |
 | F11 | Combined touch + charger image | **WIP** | branch `rmx3830/full-live-wip` @ `3a36f77`; CI `49537675654` green (8m1s); package `out/full-live-test/kernel-test-full-live-rmx3830.zip` 37,958,057 B, sha256 `8ff48fc3…`; both new probes untested |
 | F12 | Vendor RE: Marlin3 Lite SDIO WCN/GNSS | **WIP** | branch `rmx3830/re-wcn`; topology corrected to **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`, `sdio1`, Hulk dtbo entries 15–19); raw Cortex-M images parsed at bases `0x00100000` (WCN) / `0x00050000` (GNSS); `cortexm_fw.py` has `vectors`/`find`/`layout`/`functions`/`files`/`path`; stage-2 polled SDIO boot transport (FBR sysaddr, 840-byte CMD53, upload, reset, CALI, ready) integrated into `overlay/drivers/misc/unisoc_wcn/` behind default-off gates and CI-green in run `49798598547`; guarded `gnss_readback`, `gnss_upload`/`gnss_start` and new `pub_int_en0` pre-start AON mask gate in place; firmware/RE evidence now confirms Q39 (1 ms CALI delay), Q40 (`0x108d4c` post-CALI platform init), and GNSS CPU-to-system CALI mapping (`0xabf4c` ↔ `0x40aabf4c`); DTS `sdio1`/WCN node still disabled; later local commits not yet CI-built or hardware-tested |
-| F13 | Vendor RE: Mali-G57 GPU | **WIP** | live node `sprd,mali-natt` @ `0x23100000`; vendor Natt driver is ARM Mali Kbase and maps `GPU_ID_PRODUCT_TNAX` to `Mali-G57`; pinned fork already has Panfrost with Bifrost G5x support; no GPU DT node or `CONFIG_DRM_PANFROST` in the overlay yet |
+| F13 | Vendor RE: Mali-G57 GPU | **WIP** | live node `sprd,mali-natt` @ `0x23100000`; vendor Natt maps `GPU_ID_PRODUCT_TNAX` to `Mali-G57`; pinned fork `4a5b97b8` already has disabled `gpu@23100000` (`sprd,ums9230-mali`, `arm,mali-valhall-jm`), binding entry, Panfrost OF match and `GPU_TOP` power domain; overlay still lacks `&gpu` enable, `CONFIG_DRM_PANFROST=y` and `CONFIG_SPRD_PM_DOMAINS=y`; research notes in `docs/RESEARCH-GPU.md`; no hardware probe yet (Q33/Q44) |
 | F14 | Vendor RE: camera/ISP | **BLOCKED** | generic vendor camera/ISP/CAM source exists in `vendor-dt-modules-5.15/bsp/modules/common/camera`; live sensor slots and CSI/ISP wiring recovered; actual sensor models and vendor camera HAL/modules are not in this workspace, so sensor bring-up cannot start yet |
 
 ---
@@ -74,6 +74,69 @@ evidence changes.
 | Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
 | Modem / camera / WiFi / GPU | 17 | **WIP** | The C51's WCN is **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`): live `sprd-marlin3` node uses `sdhci-name = <&sdio1>` with `sprd,sc2355-sdio-wifi` child and live `sdio1` is `sdio_wifi`; `sdio3` is eMMC. The earlier integrated-Marlin/SIPC claim came from the wrong dtbo entry (UIS7863 entry 0) and is retracted. `unisoc_wcn_boot` now includes the stage-2 polled SDIO transport (FBR sysaddr, func1 upload, reset release, CALI/ready), CI-green in run `49798598547`, plus default-off `gnss_readback`, `gnss_upload`/`gnss_start` and `pub_int_en0` AON pre-start mask gates; its DTS node and `sdio1` remain disabled; later commits have no hardware test yet. Vendor SDIO transport and the essential `0xf0f0f0f1 -> 0xf0f0f0f2 -> 0xf0f0f0ff` cali/ready handshake are verified against source and firmware; firmware delay/Q40 role are now resolved. GNSS firmware literal `0xabf4c` ↔ system `0x40aabf4c` confirms the DRAM window mapping, while zero-gap/tail writes (Q32) still need hardware. Camera/modem/ISP unstarted; 5.15 GKI modules cannot load on 7.1. |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
+
+---
+
+## 2026-12-17 — session 27: add research helper, verify GPU/Panfrost upstream wiring
+
+**State:** Added a reusable research/search tool and used it to verify the
+Mali-G57/Panfrost path.  No kernel source, overlay DTS or config fragment was
+changed; GPU remains disabled in the C51 build.  Also confirmed CI run
+`50049111344` for `aa3b6a1` completed successfully.
+
+### Done
+
+- **`scripts/research.py` added** (stdlib-only, executable, works in Termux):
+  - `local` — `rg` over `overlay/`, `docs/`, `scripts/` and `fork-base-src/`
+    by default; `--all-trees` adds vendor/stock/mainline-7.1; supports
+    `--tree`, `--glob`, `--max`, `--context`, `--files`, `--literal`, `--save`;
+  - `code` — public Sourcegraph stream API (upstream kernel code search);
+  - `github` — GitHub repository/issue API search;
+  - `wiki` — Wikipedia API search;
+  - `fetch` — URL fetch with readable-text extraction, `--grep`, `--raw`,
+    `--out`;
+  - `web` — Brave (`BRAVE_SEARCH_API_KEY`) / SearXNG (`SEARX_URL` or
+    `--searx`) JSON search, with keyless DuckDuckGo instant-answer + Wikipedia
+    fallback; plain Bing/DDG scraping was tested and rejected because they are
+    blocked/poisoned from Termux;
+  - `gpu` — curated local + Codeberg/Mesa research report;
+  - `serve` — localhost-only browser UI on `127.0.0.1:8765`.
+  - Tested `py_compile`, `--help`, local/code/wiki/github/fetch/web/gpu and
+    the `serve` HTML + `/api/search` endpoint.
+- **GPU research recorded in `docs/RESEARCH-GPU.md`.**
+  - Pinned fork `4a5b97b8` already has the disabled `gpu@23100000` node in
+    `ums9230.dtsi` with `"sprd,ums9230-mali", "arm,mali-valhall-jm"`, `gpu_clk`
+    core/mem/sys gates, `GPU_TOP` power domain and core reset.
+  - `arm,mali-bifrost.yaml` already lists `sprd,ums9230-mali`;
+    `panfrost_drv.c` matches both `arm,mali-valhall-jm` and
+    `sprd,ums9230-mali`; `drivers/pmdomain/sprd/` has the UMS9230 GPU_TOP PM
+    domain (`SPRD_PM_DOMAINS`).
+  - Codeberg `ums9230-mainline/linux` branch `ums9230` (same UMS9230 SoC)
+    uses the same node and enables it on Reeder S19 Max Pro S with
+    `mali-supply = <&vddgpu>`; binding commit `3c5123b3…`; FOSDEM 2026 Jolla C2
+    talk and Mesa Panfrost docs confirm G57/Valhall v9 support.
+  - Overlay gap: Hulk DTS has no `&gpu` enable; fragment has neither
+    `CONFIG_DRM_PANFROST=y` nor `CONFIG_SPRD_PM_DOMAINS=y` (fork defconfig has
+    `CONFIG_DRM_PANFROST=m`; CI builds `Image`/`dtbs` only, so `=m` is not
+    loaded). Stock C51 uses `sprd,mali-natt`, `gpu-supply`, vendor DVFS
+    syscons, OPP 384–850 MHz and `gpu_bin`; T612 (`UMS9230H`) OPP/rail data is
+    still unrepresented.
+- Updated `docs/DEVICE-FACTS.md` GPU section, `scripts/tools/README.md`,
+  `README.md`; generated ignored `work/research/gpu-report.md`.
+- Added Q44 for the GPU overlay/config+probe question; Q33 (runtime GPU_ID)
+  remains open.
+
+### Limits / open
+
+- No GPU DT/config changes were applied and no hardware was touched.
+- `scripts/research.py web` needs `BRAVE_SEARCH_API_KEY` or `SEARX_URL` for
+  full web results; keyless fallback only gives DuckDuckGo instant answers
+  and Wikipedia. `code`/`local`/`fetch` cover kernel source research.
+- Next GPU step is a dedicated test branch enabling `&gpu` +
+  `CONFIG_DRM_PANFROST=y` + `CONFIG_SPRD_PM_DOMAINS=y`, keeping first-boot
+  fallback GPU-off, then reading Panfrost probe/GPU_ID on hardware.
+- This session's tool/docs commit is local only (not pushed); `git diff
+  --check` and `python3 -m py_compile scripts/research.py` are clean.
 
 ---
 
@@ -1689,6 +1752,7 @@ nothing is journalled before a panic, even though the script had truncated and r
 | Q41 | Does Linux 7.1 `sdhci-sprd` support 840-byte blocks and SDR104/SDR50 on `sdio1` with the DT phy-delay values? | SDIO transport hardware test |
 | Q42 | Which polarity does the C51 WCN `enable-gpios` (AP GPIO 116) have in the live DT vs mainline overlay, and does the stage-1 sequence drive the physical enable correctly? | WCN power-on hardware test |
 | Q43 | Does a clean GNSS boot need vendor `sdio_pub_int_gnss_en0()` (slp path), GNSS calibration writeback (`gnss_write_data()`), or `gnss_powerdomain_close()`/reopen sequencing? | GNSS upload/start hardware bring-up; `sdio_pub_int_gnss_en0()` is now mirrored by default-off `pub_int_en0` (bit7 `0x80`), and firmware/DT confirm CALI at `0x40aabf4c`; GNSS calibration writeback across a power cycle and `gnss_powerdomain_close()`/reopen remain unimplemented and hardware-unverified |
+| Q44 | Does the C51 GPU probe with the fork's `sprd,ums9230-mali` node once the overlay enables `&gpu`, `CONFIG_DRM_PANFROST=y` and `CONFIG_SPRD_PM_DOMAINS=y`? Does T612 need an explicit GPU OPP table or coherency setup? | F13 GPU bring-up; test branch package + dmesg/GPU_ID (also Q33) |
 
 Resolve Q5 (clock rates) and Q8 (reboot cause) with `scripts/collect-device-facts.sh`; Q7
 needs an actual boot of the 7.1 kernel.

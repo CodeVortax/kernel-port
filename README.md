@@ -90,8 +90,10 @@ git sparse-checkout disable
 - `docs/DEVICE-FACTS.md` — verified facts about the SoC, board, stock images and the fork base
 - `docs/PORTING-PLAN.md` — the actual plan, milestones and packaging recipe
 - `scripts/` — upstream sync/build helpers plus the image packer
-  (`pack-fork-images.sh`; host or Termux with `scripts/tools/mkbootimg.py`)
-  and the stock-compatible DTBO wrapper (`mkdtbo.py`)
+  (`pack-fork-images.sh`; host or Termux with `scripts/tools/mkbootimg.py`),
+  the stock-compatible DTBO wrapper (`mkdtbo.py`) and the local/public-API
+  research helper (`research.py`; see `scripts/tools/README.md` and
+  `docs/RESEARCH-GPU.md`)
 
 ## Board (decided from the stock dump)
 
