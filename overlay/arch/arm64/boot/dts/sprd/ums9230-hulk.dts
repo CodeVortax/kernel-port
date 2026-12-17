@@ -46,7 +46,7 @@
 		 * clk_ignore_unused/pd_ignore_unused keep the bootloader's clock
 		 * and power-domain state alive while the drivers are incomplete.
 		 */
-		bootargs = "earlycon console=tty0 console=ttyS1,921600n8 ignore_loglevel log_buf_len=4M loop.max_part=7 firmware_class.path=/odm/firmware,/vendor/firmware init=/init root=/dev/ram0 rw printk.devkmsg=on ftrace_dump_on_oops swiotlb=1 dummy_hcd.num=0 rcupdate.rcu_expedited=1 rcu_nocbs=0-7 kpti=0 clk_ignore_unused pd_ignore_unused";
+		bootargs = "earlycon console=tty0 console=ttyS1,921600n8 ignore_loglevel log_buf_len=4M loop.max_part=7 firmware_class.path=/odm/firmware,/vendor/firmware init=/init root=/dev/ram0 rw printk.devkmsg=on ftrace_dump_on_oops swiotlb=1 dummy_hcd.num=0 rcupdate.rcu_expedited=1 rcu_nocbs=0-7 kpti=0 clk_ignore_unused pd_ignore_unused unisoc_wcn_boot.auto_power=1 unisoc_wcn_boot.sdio_transport=1 unisoc_wcn_boot.sdio_readback=1";
 
 		/*
 		 * Bootloader framebuffer.  The panel test hands the same
@@ -573,7 +573,9 @@
  * off-by-default module parameters.
  */
 &sdio1 {
-	status = "disabled";
+	/* WCN readback test: let the MMC core find the freshly powered card. */
+	status = "okay";
+	broken-cd;
 	bus-width = <4>;
 	no-sd;
 	no-mmc;
@@ -619,6 +621,7 @@
 		 * integrated-WCN node, and this stage-1 driver does not use
 		 * the window yet; add the reservation with the SDIO transport.
 		 */
-		status = "disabled";
+		/* WCN readback test: no firmware upload or core start is enabled. */
+		status = "okay";
 	};
 };
