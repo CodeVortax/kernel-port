@@ -78,6 +78,40 @@ evidence changes.
 
 ---
 
+## 2026-12-17 — session 30: automatic WCN test-package release
+
+**State:** Moved WCN test packaging into CI and published a rolling pre-release,
+so the tester package no longer has to be uploaded by hand.
+
+### Done
+
+- Commit `3455d7c` adds `scripts/tools/unpack_vendor_boot.py` (minimal
+  vendor_boot v4 ramdisk/DTB/bootconfig extractor, checked against
+  `out/usb-test/vendor_boot.img` and `out/usb-stock/vendor_boot/`) and
+  `scripts/package-wcn-test.sh` (unpack base vendor_boot, run
+  `pack-fork-images.sh`, generate `test.txt`/`README.md`/checksums, zip).
+- The existing fork workflow now has a `package-release` job for
+  `rmx3830/wcn-readback-test`.  It downloads the Image/DTB artifacts, gets the
+  stock vendor ramdisk from the pinned public `panel-preview-49107203449`
+  release, assembles the readback-only package, and clobbers the asset on the
+  rolling pre-release tag `wcn-readback-test`.
+- CI run `50131564735` completed successfully (build 7m6s, package job 27s).
+- Release: <https://github.com/CodeVortax/kernel-port/releases/tag/wcn-readback-test>
+  asset `kernel-test-wcn-readback-rmx3830.zip` (38,923,240 B).
+- No device was accessed or flashed.
+
+### Limits / open
+
+- The stock vendor ramdisk is not in the repository, so the CI base is the
+  existing public test release.  If that release is removed, the automation
+  needs a new pinned base.
+- The asset is unsigned and readback-only; the hardware report is still
+  pending.
+- The release tag is rolling: every push to the test branch that changes
+  `overlay/**` or the workflow replaces the same asset.
+
+---
+
 ## 2026-12-17 — session 29: first WCN SDIO readback test image
 
 **State:** Built the first WCN hardware-test image and packaged it for the
