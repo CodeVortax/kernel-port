@@ -89,6 +89,8 @@ git sparse-checkout disable
 - `AGENTS.md` — rules for the AI (or human) working here: git model, ground rules, done-criteria
 - `docs/DEVICE-FACTS.md` — verified facts about the SoC, board, stock images and the fork base
 - `docs/PORTING-PLAN.md` — the actual plan, milestones and packaging recipe
+- `docs/RESEARCH-GPU.md` / `docs/RESEARCH-VENDOR-BLOBS.md` — cross-device GPU,
+  WCN/GNSS/BT and modem port research (not C51 hardware verification)
 - `scripts/` — upstream sync/build helpers plus the image packer
   (`pack-fork-images.sh`; host or Termux with `scripts/tools/mkbootimg.py`),
   the stock-compatible DTBO wrapper (`mkdtbo.py`) and the local/public-API

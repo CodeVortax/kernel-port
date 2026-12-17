@@ -168,6 +168,61 @@ not copy the vendor `gpu-supply` property.
    voltages. Do not add `system-coherency`, `sprd,dvfs-*`, or `gpu-bin` to the
    mainline node until a driver actually consumes them.
 
+## 2026-12-17 cross-device check: E5 Panfrost
+
+`sprd-linux-devs/linux` branch `e5-7.2` (pin
+`4becc355f6505274ffeec5f7901fe941dba75c7e`) adds Unisoc Panfrost support in
+commit `560d275fb9cc` ("drm/panfrost: add the Unisoc UMS9620/UMS9621 Mali-G57
+(`sprd,mali-natt`)").  E5 measured it working with `GPU_ID 0x90910010`
+(product `0x9091`, major 0, minor 1), shader-present `0x5` and L2-present `0x1`.
+
+The implementation is **not** a generic power-domain/regulator/devfreq driver:
+
+- `sprd_mali_data` in `panfrost_drv.c` sets `num_supplies = 0`,
+  `num_pm_domains = 0` and `no_devfreq = true`;
+- `panfrost_sprd.c` replays the vendor kbase syscon sequence itself and is
+  called from `panfrost_device_init()` before the first GPU register access;
+- it also implements suspend/resume by forcing the GPU power domain off.
+
+Its required DT properties versus the C51 stock GPU node:
+
+| Property | C51 stock GPU node | E5 `panfrost_sprd.c` |
+|---|---|---|
+| `top_dvfs_cfg` | yes | yes |
+| `top-force-shutdown` | yes | yes |
+| `gpu_top_state` | yes | yes |
+| `sprd,gpu-dvfs-apb-syscon` | yes | yes |
+| `gpu_sw_dvfs_ctrl` | no | yes |
+| `dcdc_gpu_pd` | no | yes (PMIC regmap swapped in) |
+| `gpll_cfg_frc_off` / `gpll_cfg_frc_on` | no | yes |
+| `clk_core_gpu_eb` | no (C51 uses the `gpu_clk` provider) | yes |
+| `gpu_core0_state` | yes | not used |
+| `cur_st_st0` | yes | not used |
+| `sprd,gpu-apb-syscon` | yes | not used |
+
+So E5's `panfrost_sprd.c` cannot be enabled unchanged on C51.  The C51 qogirl6
+vendor platform code
+(`vendor-dt-modules-5.15/bsp/modules/kernel5.15/gpu/sprd/natt/platform/qogirl6/mali_kbase_config_qogirl6.c`)
+reads the C51 syscon triples and drives `gpu_clk` source/core/mem/sys gates,
+then polls `gpu_top_state`, `gpu_core0_state`, `cur_st_st0` and shader-ready
+bits before setting the DVFS index.  It is the register source for a
+qogirl6-specific Panfrost glue if the simpler generic path fails.
+
+The pinned fork's Reeder S19MPS board already enables the generic path with
+`&gpu { mali-supply = <&vddgpu>; status = "okay"; };`, and our Hulk DTS includes
+`sc2730.dtsi`, which defines `vddgpu`.  That remains the cheapest first probe:
+it tests the existing GPU_TOP power domain plus `gpu_clk`, not the vendor
+DVFS/OPP sequence.
+
+Plan change: if the generic probe fails at power/clock, port the **approach**
+of `panfrost_sprd.c` (syscon replay, no devfreq, suspend handling) to qogirl6
+using `mali_kbase_config_qogirl6.c` and `gpu,qogirl6-regs.h` as the register
+source -- do not copy E5's Qogirn6l PMIC/GPLL property set.
+
+Cross-device GPU identity agreement: E5's Panfrost and MU300's Android Kbase
+both report Mali-G57 r0p1.  This is useful context but does not prove the C51
+T612's runtime `GPU_ID`; Q33 remains open.
+
 ## Reproduce this research
 
 ```sh

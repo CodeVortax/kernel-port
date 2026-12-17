@@ -38,9 +38,10 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F9 | FocalTech FT8057P touch image | **WIP** | branch `rmx3830/touch-live-wip` @ `10b16c3`; CI `49537634556` green; package `out/touch-test/kernel-test-touch-rmx3830.zip` 37,955,157 B, sha256 `c6847253…`; probe/touch events untested |
 | F10 | SGM41512 charger image | **WIP** | branch `rmx3830/charger-live-wip` @ `54b2a30`; CI `49534631215` green; package `out/charger-test/kernel-test-charger-rmx3830.zip` 37,892,772 B, sha256 `aa0146ee…`; probe/charge cycle untested |
 | F11 | Combined touch + charger image | **WIP** | branch `rmx3830/full-live-wip` @ `3a36f77`; CI `49537675654` green (8m1s); package `out/full-live-test/kernel-test-full-live-rmx3830.zip` 37,958,057 B, sha256 `8ff48fc3…`; both new probes untested |
-| F12 | Vendor RE: Marlin3 Lite SDIO WCN/GNSS | **WIP** | branch `rmx3830/re-wcn`; topology corrected to **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`, `sdio1`, Hulk dtbo entries 15–19); raw Cortex-M images parsed at bases `0x00100000` (WCN) / `0x00050000` (GNSS); `cortexm_fw.py` has `vectors`/`find`/`layout`/`functions`/`files`/`path`; stage-2 polled SDIO boot transport (FBR sysaddr, 840-byte CMD53, upload, reset, CALI, ready) integrated into `overlay/drivers/misc/unisoc_wcn/` behind default-off gates and CI-green in run `49798598547`; guarded `gnss_readback`, `gnss_upload`/`gnss_start` and new `pub_int_en0` pre-start AON mask gate in place; firmware/RE evidence now confirms Q39 (1 ms CALI delay), Q40 (`0x108d4c` post-CALI platform init), and GNSS CPU-to-system CALI mapping (`0xabf4c` ↔ `0x40aabf4c`); DTS `sdio1`/WCN node still disabled; later local commits not yet CI-built or hardware-tested |
-| F13 | Vendor RE: Mali-G57 GPU | **WIP** | live node `sprd,mali-natt` @ `0x23100000`; vendor Natt maps `GPU_ID_PRODUCT_TNAX` to `Mali-G57`; pinned fork `4a5b97b8` already has disabled `gpu@23100000` (`sprd,ums9230-mali`, `arm,mali-valhall-jm`), binding entry, Panfrost OF match and `GPU_TOP` power domain; overlay still lacks `&gpu` enable, `CONFIG_DRM_PANFROST=y` and `CONFIG_SPRD_PM_DOMAINS=y`; research notes in `docs/RESEARCH-GPU.md`; no hardware probe yet (Q33/Q44) |
+| F12 | Vendor RE: Marlin3 Lite SDIO WCN/GNSS | **WIP** | branch `rmx3830/re-wcn`; topology corrected to **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`, `sdio1`, Hulk dtbo entries 15–19); raw Cortex-M images parsed at bases `0x00100000` (WCN) / `0x00050000` (GNSS); `cortexm_fw.py` has `vectors`/`find`/`layout`/`functions`/`files`/`path`; stage-2 polled SDIO boot transport (FBR sysaddr, 840-byte CMD53, upload, reset, CALI, ready) integrated into `overlay/drivers/misc/unisoc_wcn/` behind default-off gates and CI-green in run `49798598547`; guarded `gnss_readback`, `gnss_upload`/`gnss_start` and new `pub_int_en0` pre-start AON mask gate in place; firmware/RE evidence now confirms Q39 (1 ms CALI delay), Q40 (`0x108d4c` post-CALI platform init), and GNSS CPU-to-system CALI mapping (`0xabf4c` ↔ `0x40aabf4c`); DTS `sdio1`/WCN node still disabled; later local commits not yet CI-built or hardware-tested; cross-device port research in `docs/RESEARCH-VENDOR-BLOBS.md` |
+| F13 | Vendor RE: Mali-G57 GPU | **WIP** | live node `sprd,mali-natt` @ `0x23100000`; vendor Natt maps `GPU_ID_PRODUCT_TNAX` to `Mali-G57`; pinned fork `4a5b97b8` already has disabled `gpu@23100000` (`sprd,ums9230-mali`, `arm,mali-valhall-jm`), binding entry, Panfrost OF match and `GPU_TOP` power domain; overlay still lacks `&gpu` enable, `CONFIG_DRM_PANFROST=y` and `CONFIG_SPRD_PM_DOMAINS=y`; research notes in `docs/RESEARCH-GPU.md`; no hardware probe yet (Q33/Q44); cross-device E5 Panfrost comparison added |
 | F14 | Vendor RE: camera/ISP | **BLOCKED** | generic vendor camera/ISP/CAM source exists in `vendor-dt-modules-5.15/bsp/modules/common/camera`; live sensor slots and CSI/ISP wiring recovered; actual sensor models and vendor camera HAL/modules are not in this workspace, so sensor bring-up cannot start yet |
+| F15 | Vendor RE: modem/SIPC/Trusty | **TODO** | stock DT has `sipc-virt` LTE/pmsys cores, `modem@0/1`, `mailbox@641c0000`, Trusty and 9 MiB `sipc-mem@8e000000`; E5-7.2/MU300 modem ports are references only; no C51 port attempted and no `sipa` DT node found |
 
 ---
 
@@ -74,6 +75,59 @@ evidence changes.
 | Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
 | Modem / camera / WiFi / GPU | 17 | **WIP** | The C51's WCN is **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`): live `sprd-marlin3` node uses `sdhci-name = <&sdio1>` with `sprd,sc2355-sdio-wifi` child and live `sdio1` is `sdio_wifi`; `sdio3` is eMMC. The earlier integrated-Marlin/SIPC claim came from the wrong dtbo entry (UIS7863 entry 0) and is retracted. `unisoc_wcn_boot` now includes the stage-2 polled SDIO transport (FBR sysaddr, func1 upload, reset release, CALI/ready), CI-green in run `49798598547`, plus default-off `gnss_readback`, `gnss_upload`/`gnss_start` and `pub_int_en0` AON pre-start mask gates; its DTS node and `sdio1` remain disabled; later commits have no hardware test yet. Vendor SDIO transport and the essential `0xf0f0f0f1 -> 0xf0f0f0f2 -> 0xf0f0f0ff` cali/ready handshake are verified against source and firmware; firmware delay/Q40 role are now resolved. GNSS firmware literal `0xabf4c` ↔ system `0x40aabf4c` confirms the DRAM window mapping, while zero-gap/tail writes (Q32) still need hardware. Camera/modem/ISP unstarted; 5.15 GKI modules cannot load on 7.1. |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
+
+---
+
+## 2026-12-17 — session 28: vendor-blob port research (E5/MU300/OPPO UMS9230)
+
+**State:** Researched public Unisoc vendor-blob ports to inform the C51
+WCN/GNSS, BT, GPU and modem work.  No kernel source, overlay DTS or config
+fragment was changed; this session is docs only.  No hardware test was run.
+
+### Done
+
+- Pinned sources (branch heads observed 2026-12-17):
+  `sprd-linux-devs/linux` `e5-7.2` @ `4becc355f6` (UMS9621, Linux 7.2.11) and
+  `e5-6.18` @ `b93bbc3a36`; `Enceka/e5-linux` @ `5ac9d504c9`;
+  `dikeckaan/mu300-linux` @ `71ac8d0d84`; OPPO UMS9230 modules/DT @
+  `67acaaa577`.
+- **WCN:** E5-7.2 has a complete in-tree Marlin3 Lite SDIO stack with the same
+  `unisoc,marlin3lite_sdio` match.  Its `sprd_wlan_combo` was imported from
+  `android_kernel_modules_and_devicetree_oppo_ums9230`; `sc2355/sdio.c`
+  differs from C51's vendor copy by only +9/-2.  The WCN core is a different
+  snapshot (`wcn_boot.c` +201/-692; `sdiohal_main.c` +15/-219), so it is a
+  reference, not a drop-in replacement.
+- **WCN build variant:** both E5 and C51 vendor Kbuild gate assert/carddump
+  policy and the qogirl6 reset-pad priority write on `FLAG_WCN_USER`.  E5's
+  `CONFIG_UNISOC_WCN_BSP_USER_VARIANT=y` is the model for a hand build.
+- **SDIO host:** E5 `026df1451491` clears `MMC_CAP_NEEDS_POLL` when a controller
+  is SDIO-only; C51 `sdio1` has `no-sd; no-mmc;`, so it directly matches.
+- **GNSS:** E5 notes document the one-shot `gnssmodem.bin` request and sticky
+  fallback flag; firmware must exist before WCN probes.  The full vendor stack
+  retains GNSS power-domain close/reopen, calibration read/write, mem_pd save,
+  slp_mgr reset and the PUB_INT thread that our stage-2 driver lacks.  E5
+  records a successful GNSS download, but no GNSS fix validation.
+- **GPU:** E5 Panfrost `sprd,mali-natt` glue works on UMS9621 G57
+  (`GPU_ID 0x90910010`) but is a non-generic syscon replay requiring Qogirn6l
+  PMIC/GPLL properties absent from C51's DT.  C51's qogirl6 vendor platform
+  code uses different syscon/clock resources.  The fork's existing GPU_TOP +
+  `mali-supply` path remains the first probe.
+- **Modem:** C51 stock DT has SIPC LTE/pmsys cores, `modem@0/1`, mailbox and
+  Trusty plus 9 MiB SIPC memory.  E5-7.2 has a complete modem/SIPA/SIPC/Trusty
+  port and MU300 has detailed modem failure notes; neither is a C51 port.
+- Added `docs/RESEARCH-VENDOR-BLOBS.md`; extended `docs/RESEARCH-GPU.md`;
+  added the SDIO caps, resolved GPU phandles and modem/SIPC/Trusty topology to
+  `docs/DEVICE-FACTS.md`; linked the new doc from `README.md`.
+
+### Limits / open
+
+- E5 is UMS9621 and MU300 is UMS9620; neither is C51 UMS9230H.  All hardware
+  constants, firmware and GPIO/rail details must be re-verified on C51.
+- No WCN, GPU or modem hardware test was run.  Q32/Q33/Q35/Q36/Q38/Q41/Q42/
+  Q43/Q44 remain open; Q45/Q46 were added for full-stack WCN and modem
+  portability.
+- Next: staged WCN SDIO gates, then a GPU probe branch; full WCN port only
+  after the SDIO gate; modem audit last.
 
 ---
 
@@ -1746,13 +1800,15 @@ nothing is journalled before a panic, even though the script had truncated and r
 | Q35 | What SDIO vendor/device IDs does the Marlin3 Lite function report on stock Android? Vendor `sdiohal_ids` is literal `SDIO_DEVICE(0,0)`, not a wildcard. | mainline SDIO driver ID table; read `/sys/bus/sdio/devices/*/{vendor,device,modalias}` on the stock phone |
 | Q36 | Does Hulk require the vendor PMIC `wcn_avdd12_bound_xtl`/`wcn_wifipa_bound_xtl` bound-register writes, and are there additional pre-start writes beyond the verified start register `0x40088288` and CALI/ready sync handshake? | minimal mainline SDIO boot/transport implementation |
 | Q37 | Stage-2 uses a zeroed fake `struct sdio_func` (`card` set, `num=0`) for function-0 CMD52 FBR writes. Linux 7.1 `sdio_writeb()`/`sdio_readb()` only use `card`/`num`, so the integrated stage-2 code works now, but relies on core-private helper behavior; upstream-quality path should export a small core helper or be documented. | WCN stage-2 upstream cleanup/code review |
-| Q38 | How should `sdio1` detect/rescan the newly powered WCN card without a local `broken-cd` overload? Also, are the skipped vendor pre-start calls (`sdio_pub_int_btwf_en0`, `slp_mgr_reset`, `check_cp_clock_mode`, `mem_pd_save_bin`) needed for M3L boot? | WCN stage-2 hardware test/transport design; `sdio_pub_int_btwf_en0` is now mirrored by default-off `pub_int_en0` (mask `0x7d`), `slp_mgr_reset` is host-only state, `check_cp_clock_mode` is logging/rail check, `mem_pd_save_bin` remains unimplemented |
+| Q38 | How should `sdio1` detect/rescan the newly powered WCN card without a local `broken-cd` overload? Also, are the skipped vendor pre-start calls (`sdio_pub_int_btwf_en0`, `slp_mgr_reset`, `check_cp_clock_mode`, `mem_pd_save_bin`) needed for M3L boot? | WCN stage-2 hardware test/transport design; `sdio_pub_int_btwf_en0` is now mirrored by default-off `pub_int_en0` (mask `0x7d`), `slp_mgr_reset` is host-only state, `check_cp_clock_mode` is logging/rail check, `mem_pd_save_bin` remains unimplemented; cross-device research: E5's full WCN stack keeps `slp_mgr_reset`, `mem_pd_save_bin` and `sdio_pub_int_*`, and E5 `026df1451491` clears `MMC_CAP_NEEDS_POLL` for SDIO-only hosts (C51 `sdio1` has `no-sd; no-mmc;`) |
 | ~~Q39~~ | ~~What is the unit of the firmware delay at `0x102eea(1000)`, and does the host's 66-poll CALI wait overlap the firmware's 150-poll wait for `0xf0f0f0f2`?~~ **ANSWERED:** `0x102eea` is a microsecond delay (`26 ticks/us`; string `(time_in_us >>10) == 0`), so `1000` = 1 ms; 150 tries ≈ 150 ms, covered by host 66 × 3–5 ms (~200–330 ms) | — |
 | ~~Q40~~ | ~~What is the role of firmware function `0x108d4c` called after the CALI wait fall-through?~~ **ANSWERED:** post-CALI platform/service init sequence (22 calls, incl. `marlin_fm_ctrl.c` init `0x1e2902`, clock/timer setup `0x10b484`) before writing `0xf0f0f0ff`; not a host-visible register operation | — |
-| Q41 | Does Linux 7.1 `sdhci-sprd` support 840-byte blocks and SDR104/SDR50 on `sdio1` with the DT phy-delay values? | SDIO transport hardware test |
+| Q41 | Does Linux 7.1 `sdhci-sprd` support 840-byte blocks and SDR104/SDR50 on `sdio1` with the DT phy-delay values? | SDIO transport hardware test; E5's working Marlin3 Lite stack uses the same vendor SDIOHAL source (C51 defines `SDIOHAL_BLK_SIZE 840`; E5's copy was not byte-checked), so the SDIO core/sdhci-sprd can operate the chip on UMS9621, but C51 timing is still untested |
 | Q42 | Which polarity does the C51 WCN `enable-gpios` (AP GPIO 116) have in the live DT vs mainline overlay, and does the stage-1 sequence drive the physical enable correctly? | WCN power-on hardware test |
-| Q43 | Does a clean GNSS boot need vendor `sdio_pub_int_gnss_en0()` (slp path), GNSS calibration writeback (`gnss_write_data()`), or `gnss_powerdomain_close()`/reopen sequencing? | GNSS upload/start hardware bring-up; `sdio_pub_int_gnss_en0()` is now mirrored by default-off `pub_int_en0` (bit7 `0x80`), and firmware/DT confirm CALI at `0x40aabf4c`; GNSS calibration writeback across a power cycle and `gnss_powerdomain_close()`/reopen remain unimplemented and hardware-unverified |
-| Q44 | Does the C51 GPU probe with the fork's `sprd,ums9230-mali` node once the overlay enables `&gpu`, `CONFIG_DRM_PANFROST=y` and `CONFIG_SPRD_PM_DOMAINS=y`? Does T612 need an explicit GPU OPP table or coherency setup? | F13 GPU bring-up; test branch package + dmesg/GPU_ID (also Q33) |
+| Q43 | Does a clean GNSS boot need vendor `sdio_pub_int_gnss_en0()` (slp path), GNSS calibration writeback (`gnss_write_data()`), or `gnss_powerdomain_close()`/reopen sequencing? | GNSS upload/start hardware bring-up; `sdio_pub_int_gnss_en0()` is now mirrored by default-off `pub_int_en0` (bit7 `0x80`), and firmware/DT confirm CALI at `0x40aabf4c`; GNSS calibration writeback across a power cycle and `gnss_powerdomain_close()`/reopen remain unimplemented and hardware-unverified; E5's full vendor stack retains these paths, but E5 only validated the GNSS firmware download, not a GNSS fix |
+| Q44 | Does the C51 GPU probe with the fork's `sprd,ums9230-mali` node once the overlay enables `&gpu`, `CONFIG_DRM_PANFROST=y` and `CONFIG_SPRD_PM_DOMAINS=y`? Does T612 need an explicit GPU OPP table or coherency setup? | F13 GPU bring-up; test branch package + dmesg/GPU_ID (also Q33); cross-device E5 Panfrost comparison is in `docs/RESEARCH-GPU.md` and its glue is not directly reusable |
+| Q45 | How much of the E5-7.2 WCN stack can be ported to C51 without losing Qogirl6-specific vendor paths, and does the full stack (PUB_INT thread, GNSS power-domain close, calibration writeback, mem_pd/slp_mgr) replace the remaining stage-2 gaps? | F12 WCN bring-up; E5-7.2 is a working cross-device reference, but the WCN core differs and C51 hardware tests are still required |
+| Q46 | Can C51's SIPC modem/Trusty stack use the E5-7.2/MU300 modem ports, and does C51 use SIPA? | F15 modem bring-up; C51 stock DT has SIPC LTE/pmsys, `modem@0/1`, mailbox and Trusty, but no SIPA node was found and no C51 port exists yet |
 
 Resolve Q5 (clock rates) and Q8 (reboot cause) with `scripts/collect-device-facts.sh`; Q7
 needs an actual boot of the 7.1 kernel.

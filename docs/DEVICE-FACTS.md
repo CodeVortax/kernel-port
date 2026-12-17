@@ -693,7 +693,8 @@ control charging.
     `aon_gate AUX2_EB`), and children `gnss`, `sprd-mtty`,
     `sprd-fm` and `wlan` with `compatible = "sprd,sc2355-sdio-wifi"`.
   - Live `sdio1` (`sdio@201b0000`) is `status = "okay"` with
-    `sprd,name = "sdio_wifi"`; `sdio3` (`sdio@201d0000`) is
+    `sprd,name = "sdio_wifi"`, `sprd,sdio-adma`, and `no-sd; no-mmc;` (an
+    SDIO-only host); `sdio3` (`sdio@201d0000`) is
     `sprd,name = "sdio_emmc"` (eMMC, not WCN).
   - The real Hulk dtbo entries are 15..19 (board id `0x410000`), which use
     `unisoc,marlin3lite_sdio`.  Overlay entry 0 is a UIS7863 6H10 board and
@@ -906,12 +907,35 @@ control charging.
   and `bsp/unisoc_wcn_bsp`); the closed portions are the Cortex-M firmware and
   board configuration.  The pinned fork's `drivers/net/wireless/unisoc` is the
   unrelated integrated-SIPC WCN path, not the C51 Marlin3 Lite SDIO stack.
+### Modem, SIPC and Trusty (stock DT topology, verified 2026-12-17)
+
+- `sipc-virt` (`compatible = "unisoc,sipc-virt-bus"`) has `core@5`
+  (`sprd,sipc`, label `sipc-lte`, `mboxes = <&mailbox 2 0>`, shared memory at
+  `0x8e000000`) and `core@6` (`sprd,sipc`, label `sipc-pmsys`,
+  `mboxes = <&mailbox 1 0>, <&mailbox 6 1>`, with a multi-entry
+  `sprd,smem-info` including `0x88000000`).
+- `modem@0` and `modem@1` are `unisoc,modem` nodes with PMU syscon bits named
+  `shutdown`, `deepsleep`, `corereset`, `sysreset`, `getstatus` (and
+  `dspreset` on `modem@1`).
+- `mailbox@641c0000` is `unisoc,mailbox` with `inbox`, `outbox` and `common`
+  register windows and GIC SPIs 82/83/84 named `inbox`, `outbox`,
+  `oob-outbox`.
+- `trusty` is `sprd,trusty-smc-v1` with `irq`, `virtio`, `log`, `sprd-tshm`
+  and `tui` children. Reserved `sipc-mem@8e000000` is 9 MiB.
+- No `sipa` node was found in this board DT; SIPA on the C51 is unverified.
+
 ### GPU (vendor Mali-Natt)
 
 - **Live Hulk node.** `gpu@23100000`, compatible `sprd,mali-natt`,
   `reg = <0 0x23100000 0 0x100000>`, `gpu-supply = <&vddgpu>`, three
   interrupts all `<GIC_SPI 60 IRQ_TYPE_LEVEL_HIGH>` named `JOB`, `MMU`,
   `GPU`, `system-coherency = <31>`, `#cooling-cells = <2>`.
+- **Resolved GPU DT resources (verified 2026-12-17).** `gpu-supply` is the
+  SC2730 `DCDC_GPU` regulator (`vddgpu`); `topdvfs-controller` is
+  `topdvfsctrl@64014000`; the GPU APB and DVFS APB syscons are
+  `syscon@23000000` and `syscon@23014000`; the PMU syscon is
+  `syscon@64020000`; the `gpu_bin` cell is `efuse@65014c00/gpu-bin@1b`. The
+  stock node's clocks reference `aonapb-gate`, `gpu-clk` and `pll1`.
 - **Live OPP table.** `384000 700000`, `512000 750000`, `614400 750000`,
   `768000 800000`, `850000 800000` (kHz/uV), matching the vendor
   `gpu-natt.dtsi` platform data.
