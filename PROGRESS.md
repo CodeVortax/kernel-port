@@ -5,7 +5,7 @@ see `AGENTS.md` for the rules.
 
 Status legend: `DONE` · `WIP` · `BLOCKED` · `TODO`
 
-Current date (UTC): **2026-12-16**
+Current date (UTC): **2026-12-17**
 
 ---
 
@@ -38,7 +38,7 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F9 | FocalTech FT8057P touch image | **WIP** | branch `rmx3830/touch-live-wip` @ `10b16c3`; CI `49537634556` green; package `out/touch-test/kernel-test-touch-rmx3830.zip` 37,955,157 B, sha256 `c6847253…`; probe/touch events untested |
 | F10 | SGM41512 charger image | **WIP** | branch `rmx3830/charger-live-wip` @ `54b2a30`; CI `49534631215` green; package `out/charger-test/kernel-test-charger-rmx3830.zip` 37,892,772 B, sha256 `aa0146ee…`; probe/charge cycle untested |
 | F11 | Combined touch + charger image | **WIP** | branch `rmx3830/full-live-wip` @ `3a36f77`; CI `49537675654` green (8m1s); package `out/full-live-test/kernel-test-full-live-rmx3830.zip` 37,958,057 B, sha256 `8ff48fc3…`; both new probes untested |
-| F12 | Vendor RE: Marlin3 Lite SDIO WCN/GNSS | **WIP** | branch `rmx3830/re-wcn`; topology corrected to **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`, `sdio1`, Hulk dtbo entries 15–19); raw Cortex-M images parsed at bases `0x00100000` (WCN) / `0x00050000` (GNSS); `cortexm_fw.py` has `vectors`/`find`/`layout`/`functions`/`files`/`path`; stage-2 polled SDIO boot transport (FBR sysaddr, 840-byte CMD53, upload, reset, CALI, ready) integrated into `overlay/drivers/misc/unisoc_wcn/` behind default-off gates and CI-green in run `49798598547`; guarded `gnss_readback` domain-open/window probe plus new default-off `gnss_upload`/`gnss_start` gates mirroring vendor full-image GNSS load, reset and CALI/efuse/bootstatus diagnostics; DTS `sdio1`/WCN node still disabled; new code not yet CI-built or hardware-tested |
+| F12 | Vendor RE: Marlin3 Lite SDIO WCN/GNSS | **WIP** | branch `rmx3830/re-wcn`; topology corrected to **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`, `sdio1`, Hulk dtbo entries 15–19); raw Cortex-M images parsed at bases `0x00100000` (WCN) / `0x00050000` (GNSS); `cortexm_fw.py` has `vectors`/`find`/`layout`/`functions`/`files`/`path`; stage-2 polled SDIO boot transport (FBR sysaddr, 840-byte CMD53, upload, reset, CALI, ready) integrated into `overlay/drivers/misc/unisoc_wcn/` behind default-off gates and CI-green in run `49798598547`; guarded `gnss_readback`, `gnss_upload`/`gnss_start` and new `pub_int_en0` pre-start AON mask gate in place; firmware/RE evidence now confirms Q39 (1 ms CALI delay), Q40 (`0x108d4c` post-CALI platform init), and GNSS CPU-to-system CALI mapping (`0xabf4c` ↔ `0x40aabf4c`); DTS `sdio1`/WCN node still disabled; later local commits not yet CI-built or hardware-tested |
 | F13 | Vendor RE: Mali-G57 GPU | **WIP** | live node `sprd,mali-natt` @ `0x23100000`; vendor Natt driver is ARM Mali Kbase and maps `GPU_ID_PRODUCT_TNAX` to `Mali-G57`; pinned fork already has Panfrost with Bifrost G5x support; no GPU DT node or `CONFIG_DRM_PANFROST` in the overlay yet |
 | F14 | Vendor RE: camera/ISP | **BLOCKED** | generic vendor camera/ISP/CAM source exists in `vendor-dt-modules-5.15/bsp/modules/common/camera`; live sensor slots and CSI/ISP wiring recovered; actual sensor models and vendor camera HAL/modules are not in this workspace, so sensor bring-up cannot start yet |
 
@@ -72,8 +72,70 @@ evidence changes.
 | Input (keys/vibrator) | 55 | **WIP** | `gpio-keys` uses the stock HULK mapping (power PMIC EIC1, vol-up EIC4, vol-down AP GPIO124); `sc27xx-vibra` enabled; both compile; no key event or vibration observed |
 | Touch | 35 | **WIP** | live FT8057P on SPI3 (SPI3 controller now enabled), IRQ AP GPIO 144, reset AP GPIO 146 (AP GPIO/pinctrl now enabled); vendor FTS driver ported and build-green on `rmx3830/touch-live-wip`; probe/touch events untested; legacy GPIO shim now resolves the dynamic gpiochip base |
 | Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
-| Modem / camera / WiFi / GPU | 17 | **WIP** | The C51's WCN is **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`): live `sprd-marlin3` node uses `sdhci-name = <&sdio1>` with `sprd,sc2355-sdio-wifi` child and live `sdio1` is `sdio_wifi`; `sdio3` is eMMC. The earlier integrated-Marlin/SIPC claim came from the wrong dtbo entry (UIS7863 entry 0) and is retracted. `unisoc_wcn_boot` now includes the stage-2 polled SDIO transport (FBR sysaddr, func1 upload, reset release, CALI/ready), CI-green in run `49798598547`, plus default-off `gnss_readback` and new `gnss_upload`/`gnss_start` gates mirroring vendor full linear GNSS image load, reset release at `0x40bc8280` and CALI/efuse/bootstatus diagnostics; its DTS node and `sdio1` remain disabled; no hardware test yet. Vendor SDIO transport and the essential `0xf0f0f0f1 -> 0xf0f0f0f2 -> 0xf0f0f0ff` cali/ready handshake are verified against source and firmware. GNSS blob has three nonzero runs (`0x0..0x2a5a4`, `0x53fc0..0x54443`, `0x88000..0x91802`) and live DT windows align with linear upload at offsets `0x0`/`0x30000`; Q32 hardware confirmation still open. Camera/modem/ISP unstarted; 5.15 GKI modules cannot load on 7.1. |
+| Modem / camera / WiFi / GPU | 17 | **WIP** | The C51's WCN is **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`): live `sprd-marlin3` node uses `sdhci-name = <&sdio1>` with `sprd,sc2355-sdio-wifi` child and live `sdio1` is `sdio_wifi`; `sdio3` is eMMC. The earlier integrated-Marlin/SIPC claim came from the wrong dtbo entry (UIS7863 entry 0) and is retracted. `unisoc_wcn_boot` now includes the stage-2 polled SDIO transport (FBR sysaddr, func1 upload, reset release, CALI/ready), CI-green in run `49798598547`, plus default-off `gnss_readback`, `gnss_upload`/`gnss_start` and `pub_int_en0` AON pre-start mask gates; its DTS node and `sdio1` remain disabled; later commits have no hardware test yet. Vendor SDIO transport and the essential `0xf0f0f0f1 -> 0xf0f0f0f2 -> 0xf0f0f0ff` cali/ready handshake are verified against source and firmware; firmware delay/Q40 role are now resolved. GNSS firmware literal `0xabf4c` ↔ system `0x40aabf4c` confirms the DRAM window mapping, while zero-gap/tail writes (Q32) still need hardware. Camera/modem/ISP unstarted; 5.15 GKI modules cannot load on 7.1. |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
+
+---
+
+## 2026-12-17 — session 26: resolve Q39/Q40, confirm GNSS CALI mapping in blob, add PUB_INT_EN0 gate
+
+**State:** Continued the clean-room Marlin3 Lite vendor-blob work.  Closed the
+firmware delay and post-CALI init questions from disassembly, confirmed the
+GNSS CPU-to-system CALI mapping in the blob, added a default-off
+`pub_int_en0` pressure-test gate mirroring the vendor slp PUB_INT_EN0 writes,
+and refreshed docs/analysis.  DTS nodes remain disabled; no hardware touched.
+
+### Done
+
+- **Q39 resolved (delay unit).** WCN function `0x00102eea` is a microsecond
+  delay: it rejects `us >> 10 != 0` (literal string
+  `(time_in_us >>10) == 0` next to `os_api.c` at CPU `0x102f20`) and waits
+  for `26 * us` ticks from `0x00102524(3)`.  The CALI loop at
+  `0x00103dc6..0x00103de2` calls `0x00102eea(1000)` = 1 ms per poll, max
+  `0x96` = 150 tries (~150 ms), so the host's 66 polls at 3–5 ms
+  (~200–330 ms) cover it.
+- **Q40 resolved (post-CALI init).** `0x00108d4c` is the firmware's
+  post-CALI platform/service initialization sequence (22 calls incl.
+  `marlin_fm_ctrl.c` init `0x001e2902`, clock/timer setup `0x0010b484`, and
+  other service inits) run before writing `0xf0f0f0ff`; it is not a
+  host-visible register operation.
+- **GNSS CALI mapping confirmed in firmware (Q32 narrowed).** GNSS function
+  `0x0005f6ee` loads CPU literal `0x000abf4c` (file offset `0xfae8`) and
+  checks `*(u32 *)0x000abf4c == 0x01314520` (literal file offset `0xfaf0`).
+  With CPU link base `0x50000` -> system `0x40a50000` (delta `0x40a00000`),
+  `0xabf4c + 0x40a00000 == 0x40aabf4c`, exactly the vendor
+  `M3L_GNSS_CALI_ADDRESS` at file offset `0x5bf4c` inside `gnss-dram`.
+  Bootstatus `0x40aabf6c` maps to file offset `0x5bf6c` (`CALI + 0x20`);
+  `0x12345678` is a literal at CPU `0x54670`.  Zero-gap and tail writes
+  still need hardware confirmation.
+- **New default-off `pub_int_en0` gate** (`0444`) in
+  `overlay/drivers/misc/unisoc_wcn/unisoc_wcn_boot.c`:
+  - mirrors vendor function-0 CMD52 AON read-modify-write of register
+    `0x1c0` (`REG_PUB_INT_EN0`), reading back and logging before/after;
+  - sets mask `0x7d` (bits 0 `mem_save_bin`, 2 `req_slp`, 3 `wifi_open`,
+    4 `bt_open`, 5 `wifi_close`, 6 `bt_close`) before WCN reset when
+    `upload_firmware` + `start_core` are enabled;
+  - sets bit 7 `gnss_cali_done` before GNSS reset when `gnss_upload` +
+    `gnss_start` are enabled;
+  - `sdio_readback` additionally reads `0x1c0` (read-only) and logs it;
+  - updated Kconfig, config-fragment/DTS comments and module ready logs.
+- Updated `scripts/re/handoff_analysis.py` (adds `0x102eea` range and
+  GNSS literal-mapping scan) and `docs/DEVICE-FACTS.md`; `git diff --check`
+  clean and regenerated ignored handoff dumps.
+
+### Limits / open
+
+- Local commits only (branch is now ahead of `origin/rmx3830/re-wcn`); push
+  is still waiting for an explicit request, then CI must compile these gates.
+- Hardware test still required for Q32/Q35/Q36/Q38/Q41/Q42.  Suggested staged
+  runs (DTS overlay enables `sdio1` + WCN node with `broken-cd`):
+  1. `auto_power=1 sdio_transport=1 sdio_readback=1` (read-only incl.
+     AON `0x1c0`);
+  2. GNSS readback/upload/start with `pub_int_en0` on/off to compare;
+  3. WCN upload/start with `pub_int_en0=1` to test the vendor slp mask.
+- Still unimplemented: GNSS CALI/efuse writeback across a chip power cycle,
+  `gnss_powerdomain_close()`/reopen, slave IRQ handler, `slp_mgr_reset()`
+  host sleep state, and `mem_pd_save_bin()` CP handshake (Q43/Q38).
 
 ---
 
@@ -1615,18 +1677,18 @@ nothing is journalled before a panic, even though the script had truncated and r
 | ~~Q22~~ | ~~Which charger path does the C51 actually use?~~ **ANSWERED: SGM41512 at I2C2 0x6b, IRQ AP GPIO 133, compatible `oplus,sgm41512`; minimal autonomous driver build-green** | charge safety/termination/JEITA still need Q31 |
 | Q30 | Does the ported FT8057P FTS driver probe on SPI3 (chip ID `0x80570C28`), and does it deliver correct single/multi-touch events? | `rmx3830/touch-live-wip` package; `spi3.0`, input device, `getevent -l`, dmesg |
 | Q31 | Does the SGM41512 accept the 500 mA/1 A/4.2 V settings, charge the battery, terminate and stay within thermal limits? | `rmx3830/charger-live-wip` package; power_supply values, dmesg, USB meter, thermal zones |
-| Q32 | `gnssmodem.bin` is `0x91802` B, larger than `M3L_GNSS_FIRMWARE_MAX_SIZE` `0x2b000`; the raw `request_firmware` path writes `firmware->size` without a max check. What is the actual GNSS SRAM/window on C51? | WCN/GNSS 7.1 loader port; verified blob layout now exact nonzero runs `0x0..0x2a5a4`, `0x53fc0..0x54443` (Thumb block) and `0x88000..0x91802` (`@id:` log table); live DT windows align with linear base `0x40a50000` (`0x0..0x2b000` IRAM, `0x30000..0x60000` DRAM at `0x40a80000`), and all 166 LDR-literal string refs fall inside those windows; the `@id:` tail has no direct LDR-literal ref in the scan. Hardware still must confirm writes through the 0x5000 gap and `0x40ab0000+` tail. New default-off `gnss_readback` (pre-upload probes), `gnss_upload` (full linear raw upload) and `gnss_start` (reset + CALI/efuse/bootstatus reads) gates are in the driver; hardware test pending |
+| Q32 | `gnssmodem.bin` is `0x91802` B, larger than `M3L_GNSS_FIRMWARE_MAX_SIZE` `0x2b000`; the raw `request_firmware` path writes `firmware->size` without a max check. What is the actual GNSS SRAM/window on C51? | WCN/GNSS 7.1 loader port; verified blob layout exact nonzero runs `0x0..0x2a5a4`, `0x53fc0..0x54443` (Thumb block) and `0x88000..0x91802` (`@id:` log table); live DT windows align with linear base `0x40a50000` (`0x0..0x2b000` IRAM, `0x30000..0x60000` DRAM at `0x40a80000`); firmware function `0x5f6ee` loads CPU `0xabf4c` and checks `0x01314520`, matching system `0x40aabf4c` (file offset `0x5bf4c`) and bootstatus file offset `0x5bf6c`; all 166 LDR-literal string refs fall inside those windows; `@id:` tail has no direct LDR-literal ref. Hardware still must confirm writes through the 0x5000 gap and `0x40ab0000+` tail. Default-off `gnss_readback`, `gnss_upload` (full linear raw upload) and `gnss_start` (reset + CALI/efuse/bootstatus reads) gates are in the driver; hardware test pending |
 | Q33 | Which Mali product ID does the C51 GPU report at runtime? The live node is `sprd,mali-natt`; the vendor driver maps `GPU_ID_PRODUCT_TNAX` to Mali-G57, but the hardware GPU_ID has not been read. | Panfrost GPU bring-up |
 | Q34 | Which camera sensor models are at main `0x20` (i2c0), sub `0x20` (i2c1), main2 `0x43` (i2c1) and sub2 `0x6e` (i2c4)? The live DT only gives the generic `sprd,sensor-*` slots. | camera/ISP bring-up; need `/vendor/lib/modules` sensor modules or camera HAL config |
 | Q35 | What SDIO vendor/device IDs does the Marlin3 Lite function report on stock Android? Vendor `sdiohal_ids` is literal `SDIO_DEVICE(0,0)`, not a wildcard. | mainline SDIO driver ID table; read `/sys/bus/sdio/devices/*/{vendor,device,modalias}` on the stock phone |
 | Q36 | Does Hulk require the vendor PMIC `wcn_avdd12_bound_xtl`/`wcn_wifipa_bound_xtl` bound-register writes, and are there additional pre-start writes beyond the verified start register `0x40088288` and CALI/ready sync handshake? | minimal mainline SDIO boot/transport implementation |
 | Q37 | Stage-2 uses a zeroed fake `struct sdio_func` (`card` set, `num=0`) for function-0 CMD52 FBR writes. Linux 7.1 `sdio_writeb()`/`sdio_readb()` only use `card`/`num`, so the integrated stage-2 code works now, but relies on core-private helper behavior; upstream-quality path should export a small core helper or be documented. | WCN stage-2 upstream cleanup/code review |
-| Q38 | How should `sdio1` detect/rescan the newly powered WCN card without a local `broken-cd` overload? Also, are the skipped vendor pre-start calls (`sdio_pub_int_btwf_en0`, `slp_mgr_reset`, `check_cp_clock_mode`, `mem_pd_save_bin`) needed for M3L boot? | WCN stage-2 hardware test/transport design |
-| Q39 | What is the unit of the firmware delay at `0x102eea(1000)`, and does the host's 66-poll CALI wait overlap the firmware's 150-poll wait for `0xf0f0f0f2`? | CALI/ready timing validation |
-| Q40 | What is the role of firmware function `0x108d4c` called after the CALI wait fall-through? | CALI handshake understanding |
+| Q38 | How should `sdio1` detect/rescan the newly powered WCN card without a local `broken-cd` overload? Also, are the skipped vendor pre-start calls (`sdio_pub_int_btwf_en0`, `slp_mgr_reset`, `check_cp_clock_mode`, `mem_pd_save_bin`) needed for M3L boot? | WCN stage-2 hardware test/transport design; `sdio_pub_int_btwf_en0` is now mirrored by default-off `pub_int_en0` (mask `0x7d`), `slp_mgr_reset` is host-only state, `check_cp_clock_mode` is logging/rail check, `mem_pd_save_bin` remains unimplemented |
+| ~~Q39~~ | ~~What is the unit of the firmware delay at `0x102eea(1000)`, and does the host's 66-poll CALI wait overlap the firmware's 150-poll wait for `0xf0f0f0f2`?~~ **ANSWERED:** `0x102eea` is a microsecond delay (`26 ticks/us`; string `(time_in_us >>10) == 0`), so `1000` = 1 ms; 150 tries ≈ 150 ms, covered by host 66 × 3–5 ms (~200–330 ms) | — |
+| ~~Q40~~ | ~~What is the role of firmware function `0x108d4c` called after the CALI wait fall-through?~~ **ANSWERED:** post-CALI platform/service init sequence (22 calls, incl. `marlin_fm_ctrl.c` init `0x1e2902`, clock/timer setup `0x10b484`) before writing `0xf0f0f0ff`; not a host-visible register operation | — |
 | Q41 | Does Linux 7.1 `sdhci-sprd` support 840-byte blocks and SDR104/SDR50 on `sdio1` with the DT phy-delay values? | SDIO transport hardware test |
 | Q42 | Which polarity does the C51 WCN `enable-gpios` (AP GPIO 116) have in the live DT vs mainline overlay, and does the stage-1 sequence drive the physical enable correctly? | WCN power-on hardware test |
-| Q43 | Does a clean GNSS boot need vendor `sdio_pub_int_gnss_en0()` (slp path), GNSS calibration writeback (`gnss_write_data()`), or `gnss_powerdomain_close()`/reopen sequencing? | GNSS upload/start hardware bring-up; current `gnss_start` gate only releases reset and reads CALI/efuse/bootstatus |
+| Q43 | Does a clean GNSS boot need vendor `sdio_pub_int_gnss_en0()` (slp path), GNSS calibration writeback (`gnss_write_data()`), or `gnss_powerdomain_close()`/reopen sequencing? | GNSS upload/start hardware bring-up; `sdio_pub_int_gnss_en0()` is now mirrored by default-off `pub_int_en0` (bit7 `0x80`), and firmware/DT confirm CALI at `0x40aabf4c`; GNSS calibration writeback across a power cycle and `gnss_powerdomain_close()`/reopen remain unimplemented and hardware-unverified |
 
 Resolve Q5 (clock rates) and Q8 (reboot cause) with `scripts/collect-device-facts.sh`; Q7
 needs an actual boot of the 7.1 kernel.

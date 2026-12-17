@@ -208,6 +208,40 @@ def write_gnss_q32(path: Path, data: bytes) -> None:
         "  file offset 0x30000 at DRAM start with only the 0x5000 gap skipped.",
         "  gnss-te-mem 0x40e40000 is a separate DT dump window, not linear.",
         "",
+        "Firmware-side confirmation of the GNSS CPU-to-system mapping:",
+        "  CPU link base 0x00050000 maps to system 0x40a50000 (delta 0x40a00000).",
+        "  The firmware function at 0x0005f6ee loads literal 0x000abf4c",
+        "  (file offset 0xfae8), compares *(u32 *)0x000abf4c with 0x01314520",
+        "  (file offset 0xfaf0) and treats 0x01314520 as the CALI-done flag.",
+        "  0x000abf4c + 0x40a00000 == 0x40aabf4c, exactly vendor",
+        "  M3L_GNSS_CALI_ADDRESS (file offset 0x5bf4c, inside gnss-dram).",
+        "  The bootstatus address 0x40aabf6c corresponds to file offset 0x5bf6c",
+        "  (CALI + 0x20).  Literal slots found in the image:",
+    ]
+    for value, label in [
+        (0x000abf4c, "CPU CALI base -> system 0x40aabf4c"),
+        (0x01314520, "CALI done flag"),
+        (0x12345678, "bootstatus magic"),
+        (0x000abf6c, "CPU bootstatus address (expected; none encoded)"),
+    ]:
+        hits = []
+        needle = struct.pack("<I", value)
+        pos = 0
+        while True:
+            pos = data.find(needle, pos)
+            if pos < 0:
+                break
+            hits.append(pos)
+            pos += 1
+        if hits:
+            shown = ", ".join(
+                f"file 0x{h:x}/virt 0x{0x50000 + h:05x}" for h in hits[:8]
+            )
+            lines.append(f"    0x{value:08x} ({label}): {shown}")
+        else:
+            lines.append(f"    0x{value:08x} ({label}): no raw literal")
+    lines += [
+        "",
         "First bytes at 0x53fc0 (Thumb code, not just data):",
         "  " + data[0x53fc0:0x54000].hex(" "),
         "",
@@ -219,12 +253,13 @@ def write_gnss_q32(path: Path, data: bytes) -> None:
         "0x88000..0x91802 tail is not directly referenced by an LDR-literal",
         "string in this scan; it is an @id log/format table.",
         "",
-        "Q32 remains open for hardware: vendor request_firmware writes the",
-        "whole 0x91802-byte file linearly (including the 0x5000 gap and the",
-        "tail past 0x40ab0000); the driver now has default-off gnss_upload",
-        "and gnss_start gates that mirror that path plus read-only CALI/",
-        "efuse/bootstatus diagnostics.  The 0x88000 tail and writes beyond",
-        "the two DT dump windows still need hardware confirmation.",
+        "Q32 is narrowed by the firmware literal (CPU 0xabf4c == system",
+        "0x40aabf4c), but hardware still must confirm writes through the",
+        "0x5000 gap and the tail past 0x40ab0000.  The driver has default-off",
+        "gnss_upload/gnss_start gates that mirror the full linear write plus",
+        "read-only CALI/efuse/bootstatus diagnostics; pub_int_en0 mirrors",
+        "sdio_pub_int_gnss_en0().  The 0x88000 tail still needs hardware",
+        "confirmation.",
     ]
     path.write_text("\n".join(lines) + "\n")
 
@@ -262,7 +297,8 @@ def main() -> int:
                 (0x001011e0, 0x00101230, "0x1011e0 context and 0x10122a b.w 0x103db2"),
                 (0x00103da8, 0x00103db2, "sync-address getters 0x103da8/0x103dac"),
                 (0x00103db2, 0x00103dfa, "0x103db2 SYNC/CALI/ALL_FINISHED handshake"),
-                (0x00108d4c, 0x00108e40, "0x108d4c post-CALI_WRITE_DONE callee"),
+                (0x00102eea, 0x00102f44, "0x102eea microsecond delay (string '(time_in_us >>10) == 0', 26 ticks/us)"),
+                (0x00108d4c, 0x00108e40, "0x108d4c post-CALI_WRITE_DONE platform/service init"),
             ]
             path_roots = [0x00100318, 0x001002a2, 0x0010d4fc, 0x00103dac]
         else:

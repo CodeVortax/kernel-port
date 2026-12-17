@@ -92,6 +92,18 @@
 #define WCN_SDIO_CCCR_ABORT 0x06
 #define WCN_SDIO_BOUNCE_64K (64u * 1024u)
 #define WCN_SDIO_BOUNCE_32K (32u * 1024u)
+/*
+ * Function-0 AON registers used by the vendor slp/cp interface
+ * (marlin3_base_glb.h, sdio_int.h).  REG_PUB_INT_EN0 is a byte register:
+ * bit0 mem_save_bin, bit1 wakeup_ack, bit2 req_slp, bit3 wifi_open,
+ * bit4 bt_open, bit5 wifi_close, bit6 bt_close, bit7 gnss_cali_done.
+ * Vendor sdio_pub_int_btwf_en0() sets bits 0/2/3/4/5/6 (0x7d) before the
+ * WCN reset release; sdio_pub_int_gnss_en0() sets bit7 (0x80) before the
+ * GNSS reset release on unisoc_wcn_slp=true parts (Marlin3 Lite).
+ */
+#define WCN_AON_PUB_INT_EN0 0x1c0u
+#define WCN_PUB_INT_WCN_MASK 0x7du
+#define WCN_PUB_INT_GNSS_BIT 0x80u
 
 #define WCN_M3L_CP_START_ADDR 0x40500000u /* CP_START_ADDR */
 #define WCN_M3L_SYNC_ADDR 0x405e73b0u /* M3L_SYNC_ADDR == start + 0xe73b0 */
@@ -200,6 +212,7 @@ struct unisoc_wcn {
 static bool auto_power;
 static bool sdio_transport;
 static bool sdio_readback;
+static bool pub_int_en0;
 static bool gnss_readback;
 static bool gnss_upload;
 static bool gnss_start;
@@ -217,6 +230,10 @@ module_param(sdio_readback, bool, 0444);
 MODULE_PARM_DESC(
 	sdio_readback,
 	"After SDIO is up, read (never write) chip-id/reset/sleep/sync registers and the WCN window head (default off)");
+module_param(pub_int_en0, bool, 0444);
+MODULE_PARM_DESC(
+	pub_int_en0,
+	"Before reset release, set vendor slp PUB_INT_EN0 bits through function-0 AON register 0x1c0 (WCN 0x7d, GNSS 0x80); requires sdio_transport and the matching start gate (default off)");
 module_param(gnss_readback, bool, 0444);
 MODULE_PARM_DESC(
 	gnss_readback,
@@ -802,6 +819,41 @@ static int unisoc_wcn_readl(struct unisoc_wcn *wcn, u32 addr, u32 *val)
 	return ret;
 }
 
+/*
+ * Vendor slp PUB_INT_EN0 setup (sdio_pub_int_btwf_en0()/gnss_en0()) through
+ * function-0 CMD52 (sdiohal_aon_readb()/writeb()).  Read-modify-write so all
+ * unrelated bit enables are preserved, then read back and log the result.
+ */
+static int unisoc_wcn_pub_int_en0_set(struct unisoc_wcn *wcn, u8 mask,
+				      const char *who)
+{
+	struct sdio_func *f = wcn->func1;
+	u8 before = 0, after = 0, readback = 0;
+	int ret = 0;
+
+	sdio_claim_host(f);
+	before = sdio_readb(wcn->func0, WCN_AON_PUB_INT_EN0, &ret);
+	if (!ret) {
+		after = before | mask;
+		sdio_writeb(wcn->func0, after, WCN_AON_PUB_INT_EN0, &ret);
+		if (!ret)
+			readback = sdio_readb(wcn->func0, WCN_AON_PUB_INT_EN0,
+					      &ret);
+	}
+	if (ret) {
+		dev_err(wcn->dev,
+			"AON PUB_INT_EN0 mask 0x%02x (%s) failed: %d\n",
+			mask, who, ret);
+		unisoc_wcn_sdio_abort(wcn);
+	} else {
+		dev_info(wcn->dev,
+			 "AON PUB_INT_EN0 0x%02x -> 0x%02x (readback 0x%02x, mask 0x%02x, %s)\n",
+			 before, after, readback, mask, who);
+	}
+	sdio_release_host(f);
+	return ret;
+}
+
 static int unisoc_wcn_writel(struct unisoc_wcn *wcn, u32 addr, u32 val)
 {
 	struct sdio_func *f = wcn->func1;
@@ -834,6 +886,8 @@ static void unisoc_wcn_do_readback(struct unisoc_wcn *wcn)
 	};
 	u8 sync[WCN_SYNC_INFO_SIZE];
 	u8 head[16];
+	u8 aon_pub_int_en0 = 0;
+	int aon_ret = 0;
 	size_t i;
 	u32 v;
 
@@ -843,6 +897,18 @@ static void unisoc_wcn_do_readback(struct unisoc_wcn *wcn)
 		dev_info(wcn->dev, "readback 0x%08x = 0x%08x  %s\n",
 			 regs[i].addr, v, regs[i].name);
 	}
+	sdio_claim_host(wcn->func1);
+	aon_pub_int_en0 = sdio_readb(wcn->func0, WCN_AON_PUB_INT_EN0,
+				     &aon_ret);
+	sdio_release_host(wcn->func1);
+	if (aon_ret)
+		dev_warn(wcn->dev,
+			 "readback func0 AON PUB_INT_EN0 (0x%03x) failed: %d\n",
+			 WCN_AON_PUB_INT_EN0, aon_ret);
+	else
+		dev_info(wcn->dev,
+			 "readback func0 AON PUB_INT_EN0 (0x%03x) = 0x%02x\n",
+			 WCN_AON_PUB_INT_EN0, aon_pub_int_en0);
 	if (!unisoc_wcn_dt_read(wcn, WCN_M3L_SYNC_ADDR, sync, sizeof(sync)))
 		dev_info(wcn->dev, "readback sync area: %*ph\n",
 			 (int)sizeof(sync), sync);
@@ -1225,9 +1291,10 @@ static void unisoc_wcn_boot_work(struct work_struct *work)
 		return;
 
 	dev_info(wcn->dev,
-		 "SDIO func1 up (blksz %u); gates: readback=%d gnss_readback=%d gnss_upload=%d gnss_start=%d upload=%d start=%d\n",
-		 wcn->func1->cur_blksize, sdio_readback, gnss_readback,
-		 gnss_upload, gnss_start, upload_firmware, start_core);
+		 "SDIO func1 up (blksz %u); gates: readback=%d pub_int_en0=%d gnss_readback=%d gnss_upload=%d gnss_start=%d upload=%d start=%d\n",
+		 wcn->func1->cur_blksize, sdio_readback, pub_int_en0,
+		 gnss_readback, gnss_upload, gnss_start, upload_firmware,
+		 start_core);
 
 	if (sdio_readback)
 		unisoc_wcn_do_readback(wcn);
@@ -1271,7 +1338,17 @@ static void unisoc_wcn_boot_work(struct work_struct *work)
 				 "would clear bit0 of 0x%08x and read GNSS CALI/efuse/bootstatus (gnss_start=0)\n",
 				 WCN_M3L_GNSS_CP_RESET_REG);
 		} else {
-			ret = unisoc_wcn_gnss_release_reset(wcn);
+			ret = 0;
+			if (pub_int_en0) {
+				ret = unisoc_wcn_pub_int_en0_set(
+					wcn, WCN_PUB_INT_GNSS_BIT,
+					"GNSS gnss_cali_done");
+			} else {
+				dev_info(wcn->dev,
+					 "would set AON PUB_INT_EN0 bit7 (GNSS gnss_cali_done) before reset release (pub_int_en0=0)\n");
+			}
+			if (!ret)
+				ret = unisoc_wcn_gnss_release_reset(wcn);
 			if (!ret)
 				ret = unisoc_wcn_gnss_wait_state(wcn);
 			if (ret)
@@ -1306,6 +1383,17 @@ static void unisoc_wcn_boot_work(struct work_struct *work)
 			 WCN_M3L_CP_RESET_REG, WCN_SYNC_ALL_FINISHED,
 			 WCN_M3L_SYNC_ADDR);
 		return;
+	}
+
+	if (pub_int_en0) {
+		ret = unisoc_wcn_pub_int_en0_set(wcn, WCN_PUB_INT_WCN_MASK,
+						  "WCN BT/Wi-Fi/slp");
+		if (ret)
+			return;
+	} else {
+		dev_info(wcn->dev,
+			 "would set AON PUB_INT_EN0 mask 0x%02x (WCN BT/Wi-Fi/slp) before reset release (pub_int_en0=0)\n",
+			 WCN_PUB_INT_WCN_MASK);
 	}
 
 	ret = unisoc_wcn_release_reset(wcn);
@@ -1599,9 +1687,9 @@ static int unisoc_wcn_probe(struct platform_device *pdev)
 	mutex_unlock(&unisoc_wcn_instance_lock);
 	dev_info(
 		dev,
-		"WCN boot driver ready (sdio_transport=%d auto_power=%d gnss_upload=%d gnss_start=%d upload=%d start=%d)\n",
-		sdio_transport, auto_power, gnss_upload, gnss_start,
-		upload_firmware, start_core);
+		"WCN boot driver ready (sdio_transport=%d auto_power=%d pub_int_en0=%d gnss_upload=%d gnss_start=%d upload=%d start=%d)\n",
+		sdio_transport, auto_power, pub_int_en0, gnss_upload,
+		gnss_start, upload_firmware, start_core);
 	return 0;
 }
 

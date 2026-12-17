@@ -569,8 +569,8 @@
  *
  * Keep both the WCN node and sdio1 disabled until the SDIO boot/upload
  * transport has been tested on hardware: the driver has the polled transport,
- * GNSS readback probe and GNSS upload/start gates behind off-by-default module
- * parameters.
+ * GNSS readback probe, GNSS upload/start and PUB_INT_EN0 pre-start gates behind
+ * off-by-default module parameters.
  */
 &sdio1 {
 	status = "disabled";

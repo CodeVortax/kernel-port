@@ -779,6 +779,28 @@ control charging.
   `0xe5c8`, `0xe5cc` hold `0x001e73b0`; `0x3e00` holds `0xf0f0f0f1`.
   Therefore a minimal transport that only uploads, clears reset, and polls
   `check_cp_ready()` will time out; it must implement this cali wait/ack.
+- **Post-CALI firmware details (verified 2026-12-17; closes Q39/Q40).**
+  The function at `0x00102eea` is a microsecond delay: it rejects values
+  with `(time_in_us >> 10) != 0` (the literal string is in the image next to
+  `os_api.c`) and waits for `26 * us` ticks from the `0x00102524(3)` timer.
+  The CALI loop at `0x00103dc6..0x00103de2` writes `0xf0f0f0f1`, calls
+  `0x00102eea(1000)` (1 ms) per iteration for at most `0x96` = 150 tries
+  (~150 ms), then falls through to `0x00108d4c`.  The host's 66 polls at
+  3–5 ms (~200–330 ms) therefore cover the firmware window.  `0x00108d4c`
+  is the firmware's post-CALI platform/service initialization sequence
+  (22 calls, including `marlin_fm_ctrl.c` init `0x001e2902`, clock/timer
+  setup `0x0010b484`, and service init calls) run before it writes
+  `0xf0f0f0ff`; it is not a host-visible register operation.
+- **Function-0 AON PUB_INT_EN0 (verified 2026-12-17).** Vendor
+  `sdio_pub_int_btwf_en0()` / `sdio_pub_int_gnss_en0()` are function-0 CMD52
+  read-modify-writes of byte AON register `0x1c0` through
+  `sdiohal_aon_readb()/writeb()` (`sdio_readb/writeb` on function 0).  Bits:
+  0 `mem_save_bin`, 1 `wakeup_ack`, 2 `req_slp`, 3 `wifi_open`, 4 `bt_open`,
+  5 `wifi_close`, 6 `bt_close`, 7 `gnss_cali_done`.  For the M3L
+  (`unisoc_wcn_slp=true`) path vendor sets `0x7d` (`btwf_en0`) before WCN
+  reset release and `0x80` (`gnss_en0`) before GNSS reset release.  The
+  mainline driver mirrors both behind the default-off `pub_int_en0` gate
+  and reads `0x1c0` in `sdio_readback`; no slave IRQ handler is implemented.
 - **Power-on sequence (verified in `chip_power_on()`/`marlin_set_power()`).**
   Vendor `chip_power_on()` order: `marlin_avdd18_dcxo_enable(true)` (1.8 V
   `vddsim2`/`dcxo18`), `marlin_clk_enable(true)`, digital power
@@ -791,16 +813,20 @@ control charging.
   `marlin_set_power(WCN_AUTO, true)`: first auto-download GNSS (for
   calibration backup), then BTWF, then power off; normal subsystem on-demand
   paths download BTWF (and GNSS for the GNSS/AUTO+N79 case).  The mainline
-  stage-1 driver currently models the regulator/clock/GPIO sequence behind
-  off-by-default `auto_power`, but does not yet perform the vendor PMIC
-  bound-register writes, SDIO rescan, upload, start, cali, or ready poll.
-  Open items: exact PMIC bound writes needed on Hulk, real stock SDIO IDs,
-  whether extra pre-start registers are needed, and GNSS upload mapping (Q32).
+  driver models the regulator/clock/GPIO sequence behind default-off
+  `auto_power`; its stage-2 SDIO transport performs upload, reset, CALI and
+  ready polling when explicitly enabled, and mirrors `PUB_INT_EN0` behind
+  the default-off `pub_int_en0` gate.  It still lacks the vendor PMIC
+  bound-register writes and SDIO rescan.  Open items: exact PMIC bound
+  writes needed on Hulk, real stock SDIO IDs, `mem_pd_save_bin`, GNSS
+  calibration writeback/power-domain close, and GNSS upload mapping (Q32).
 - **License / RE boundary.** The vendor kernel-side WCN source is
   `SPDX-License-Identifier: GPL-2.0-only`; the Cortex-M firmware blobs remain
-  proprietary and are not redistributed.  The first clean-room stage-1 7.1
-  source is `overlay/drivers/misc/unisoc_wcn/unisoc_wcn_boot.c`, also
-  GPL-2.0-only; it validates the raw vector images but does not upload them.
+  proprietary and are not redistributed.  The first clean-room 7.1 source is
+  `overlay/drivers/misc/unisoc_wcn/unisoc_wcn_boot.c`, also GPL-2.0-only; it
+  validates the raw vector images and implements the guarded stage-2 SDIO
+  boot transport, GNSS readback/upload/start gates and the `pub_int_en0`
+  AON pre-start mask write.
 - **Firmware layout / Q32 (updated 2026-12-16, session 25).** WCN is
   `0xe73b0` B with the last nonzero byte at `0xe6c33`; its largest all-zero
   runs are `0xf000..0x1d000`, `0x84000..0x9e000` and `0xcc000..0xdc000`.
@@ -829,6 +855,17 @@ control charging.
   default-off `gnss_upload`/`gnss_start` gates mirroring the vendor full
   linear upload and reset/bootstatus diagnostic; `gnss_readback` remains the
   pre-upload window check.
+  **Firmware-side confirmation (2026-12-17):** GNSS function `0x0005f6ee`
+  loads CPU literal `0x000abf4c` (file offset `0xfae8`) and checks
+  `*(u32 *)0x000abf4c == 0x01314520` (literal at file offset `0xfaf0`),
+  treating `0x01314520` as the CALI-done flag.  With CPU link base
+  `0x00050000` mapped to system `0x40a50000` (delta `0x40a00000`),
+  `0xabf4c + 0x40a00000 == 0x40aabf4c`, exactly vendor
+  `M3L_GNSS_CALI_ADDRESS` (file offset `0x5bf4c`, inside `gnss-dram`).
+  Bootstatus `0x40aabf6c` corresponds to file offset `0x5bf6c` (`CALI +
+  0x20`); the bootstatus magic `0x12345678` appears as a literal at CPU
+  `0x54670`.  This confirms the DRAM window mapping in the blob itself;
+  hardware still must confirm the zero-gap and tail writes (Q32).
 - **Function map (2026-12-16).** `scripts/re/cortexm_fw.py functions`
   discovers vector handlers plus Thumb BL/BLX targets.  WCN: 3554 entries,
   13,310 calls and 355 string refs; GNSS: 630 entries, 3290 calls and 166
