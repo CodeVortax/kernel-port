@@ -201,3 +201,71 @@ jobs:
           retention-days: 7
           include-hidden-files: true
           path: kernel/.config
+
+  package-release:
+    name: Assemble WCN test package and update release
+    needs: build
+    if: github.ref_name == 'rmx3830/wcn-readback-test'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    env:
+      BASE_RELEASE_TAG: panel-preview-49107203449
+      BASE_RELEASE_ASSET: kernel-test-rmx3830-panel-ft8057p.zip
+      RELEASE_TAG: wcn-readback-test
+    steps:
+      - name: Checkout overlay repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends zip unzip
+
+      - name: Download kernel artefacts
+        uses: actions/download-artifact@v4
+        with:
+          path: ci
+          pattern: ums9230-hulk-fork-*
+
+      - name: Fetch stock vendor ramdisk from the pinned base release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eux
+          mkdir -p base
+          gh release download "$BASE_RELEASE_TAG" \
+            --pattern "$BASE_RELEASE_ASSET" --dir base --clobber
+          unzip -q "base/$BASE_RELEASE_ASSET" -d base/pkg
+          test -f base/pkg/vendor_boot.img
+
+      - name: Assemble package
+        run: |
+          set -eux
+          image=$(find ci -path '*/arch/arm64/boot/Image' -print -quit)
+          dtb=$(find ci -path '*/arch/arm64/boot/dts/sprd/ums9230-hulk.dtb' -print -quit)
+          test -n "$image"
+          test -n "$dtb"
+          ./scripts/package-wcn-test.sh --kernel "$image" --dtb "$dtb" \
+            --vendor-boot base/pkg/vendor_boot.img --out out/pkg
+
+      - name: Update rolling pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eux
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" \
+              out/pkg/kernel-test-wcn-readback-rmx3830.zip --clobber
+            gh release edit "$RELEASE_TAG" \
+              --notes-file out/pkg/release-notes.md
+          else
+            gh release create "$RELEASE_TAG" \
+              out/pkg/kernel-test-wcn-readback-rmx3830.zip \
+              --title "WCN SDIO readback test (rolling)" \
+              --notes-file out/pkg/release-notes.md --prerelease
+          fi
