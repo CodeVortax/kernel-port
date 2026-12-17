@@ -78,6 +78,37 @@ evidence changes.
 
 ---
 
+## 2026-12-17 — session 29: first WCN SDIO readback test image
+
+**State:** Built the first WCN hardware-test image and packaged it for the
+tester.  This is a readback-only test: the driver powers the chip and reads
+registers; firmware upload, core start and GNSS start are off.
+
+### Done
+
+- Branch `rmx3830/wcn-readback-test`, code commit `6e6cd2b`: enabled `sdio1`
+  and the Marlin3 Lite WCN node, added `broken-cd`, and set
+  `unisoc_wcn_boot.auto_power=1 sdio_transport=1 sdio_readback=1` on the
+  cmdline.  All upload/start/PUB_INT gates remain off.
+- CI run `50119814429` completed successfully (Image + DTB, 6m59s).  Downloaded
+  the artifacts and packed them with `scripts/pack-fork-images.sh`:
+  `out/wcn-readback-test/{boot.img,vendor_boot.img,test.txt,README.md}`.
+- Tester package: `out/kernel-test-wcn-readback-rmx3830.zip` (38,923,240 B,
+  sha256 `7080634ff32876b0e67c2ed17969eb9dc45b021017a93b91c0c6caaf711bf60e`).
+  `boot.img` sha256 `a18ad838…`, `vendor_boot.img` sha256 `8d08a454…`.
+- The kernel cmdline and the DT `/chosen/bootargs` both carry the test gates.
+
+### Limits / open
+
+- No hardware report yet.  The tester still has to flash and return the log.
+- `broken-cd` is deliberate: the SDIO-only no-poll fix is not in this build,
+  so SDHCI timeout/register dumps are possible until the card is detected.
+- This test does not bring up Wi-Fi, BT, GNSS, modem, camera or GPU.
+- Next after the log: if the card is found and readback works, build the GNSS
+  upload gate; if not, fix rescan/no-poll and SDIO probe first.
+
+---
+
 ## 2026-12-17 — session 28: vendor-blob port research (E5/MU300/OPPO UMS9230)
 
 **State:** Researched public Unisoc vendor-blob ports to inform the C51
