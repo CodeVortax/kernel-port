@@ -5,7 +5,7 @@ see `AGENTS.md` for the rules.
 
 Status legend: `DONE` · `WIP` · `BLOCKED` · `TODO`
 
-Current date (UTC): **2026-12-17**
+Current date (UTC): **2026-12-18**
 
 ---
 
@@ -42,6 +42,7 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F13 | Vendor RE: Mali-G57 GPU | **WIP** | live node `sprd,mali-natt` @ `0x23100000`; vendor Natt maps `GPU_ID_PRODUCT_TNAX` to `Mali-G57`; pinned fork `4a5b97b8` already has disabled `gpu@23100000` (`sprd,ums9230-mali`, `arm,mali-valhall-jm`), binding entry, Panfrost OF match and `GPU_TOP` power domain; overlay still lacks `&gpu` enable, `CONFIG_DRM_PANFROST=y` and `CONFIG_SPRD_PM_DOMAINS=y`; research notes in `docs/RESEARCH-GPU.md`; no hardware probe yet (Q33/Q44); cross-device E5 Panfrost comparison added |
 | F14 | Vendor RE: camera/ISP | **BLOCKED** | generic vendor camera/ISP/CAM source exists in `vendor-dt-modules-5.15/bsp/modules/common/camera`; live sensor slots and CSI/ISP wiring recovered; actual sensor models and vendor camera HAL/modules are not in this workspace, so sensor bring-up cannot start yet |
 | F15 | Vendor RE: modem/SIPC/Trusty | **TODO** | stock DT has `sipc-virt` LTE/pmsys cores, `modem@0/1`, `mailbox@641c0000`, Trusty and 9 MiB `sipc-mem@8e000000`; E5-7.2/MU300 modem ports are references only; no C51 port attempted and no `sipa` DT node found |
+| F16 | Nura/Jolla C2 reference audit | **DONE** | `docs/RESEARCH-NURA.md`: same fork driver set (newer `v7.2-rc6-ums9230-0` tag; Reeder S19 Max Pro S DT is the working T606/UFS reference); Nura config misses only Panfrost/PM-domain/modem/camera/integrated-WCN bits vs our fragment; Jolla C2 U-Boot chainload uses `boot_a` header v4 + `u-boot.bin` + dummy initramfs, while C51 would need its own eMMC board port; Reeder WCN is integrated SIPC, not C51 Marlin3 Lite SDIO; Jolla C2 modified SPL firmware must not be flashed on C51 |
 
 ---
 
@@ -75,6 +76,49 @@ evidence changes.
 | Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
 | Modem / camera / WiFi / GPU | 17 | **WIP** | The C51's WCN is **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`): live `sprd-marlin3` node uses `sdhci-name = <&sdio1>` with `sprd,sc2355-sdio-wifi` child and live `sdio1` is `sdio_wifi`; `sdio3` is eMMC. The earlier integrated-Marlin/SIPC claim came from the wrong dtbo entry (UIS7863 entry 0) and is retracted. `unisoc_wcn_boot` now includes the stage-2 polled SDIO transport (FBR sysaddr, func1 upload, reset release, CALI/ready), CI-green in run `49798598547`, plus default-off `gnss_readback`, `gnss_upload`/`gnss_start` and `pub_int_en0` AON pre-start mask gates; its DTS node and `sdio1` remain disabled; later commits have no hardware test yet. Vendor SDIO transport and the essential `0xf0f0f0f1 -> 0xf0f0f0f2 -> 0xf0f0f0ff` cali/ready handshake are verified against source and firmware; firmware delay/Q40 role are now resolved. GNSS firmware literal `0xabf4c` ↔ system `0x40aabf4c` confirms the DRAM window mapping, while zero-gap/tail writes (Q32) still need hardware. Camera/modem/ISP unstarted; 5.15 GKI modules cannot load on 7.1. |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
+
+---
+
+## 2026-12-18 — session 31: check Nura/Jolla C2 kernel config and U-Boot
+
+**State:** Audited the Nura (Jolla C2 / Reeder S19 Max Pro S) UMS9230 work.
+It uses the same `ums9230-mainline/linux` fork we pin (`4a5b97b8`) and has a
+newer `v7.2-rc6-ums9230-0` tag; its drivers are the same set already in our
+fork.  Notes are in `docs/RESEARCH-NURA.md`.
+
+### Done
+
+- Confirmed the codeberg `ums9230` branch tip is our pinned `4a5b97b8`; the
+  Nura kernel package uses tag `v7.2-rc6-ums9230-0` (`355b158d`, 7.2-rc6
+  base) with the Reeder S19 Max Pro S / Jolla C2 DT.  No new UMS9230 driver
+  directory versus our pin.
+- Compared Nura's postmarketOS config with our generated config: our notable
+  gaps are `CONFIG_DRM_PANFROST`, `CONFIG_SPRD_PM_DOMAINS`, `CONFIG_PM_DEVFREQ`,
+  `CONFIG_PM_OPP` plus the unported modem/camera/integrated-WCN blocks.  The
+  Reeder GPU is just `&gpu { mali-supply = <&vddgpu>; status = "okay"; }` +
+  Panfrost + PM domains; the wiki reports 3D acceleration works on T606.
+- Confirmed the Jolla C2 WCN is integrated `sprd,ums9230-wcn` over SIPC
+  (`sprd_wcn` remoteproc), not the C51's external Marlin3 Lite SDIO path.
+- Audited the U-Boot fork: chainloads from the stock bootloader via an
+  Android boot v4 image in `boot_a` containing `u-boot.bin` and a 4 KiB dummy
+  initramfs, then boots kernel/initramfs from eMMC/SD using bootflow/extlinux.
+  U-Boot supports UMS9230 clocks, SDHCI, UFS, serial, SPI-ADI, MUSB gadget,
+  simple video console and fastboot.  The Jolla C2 port needs modified
+  `u-boot-spl-16k-ufs-sign.bin` SPL firmware for secure-boot restrictions;
+  that signed Reeder firmware is not for the C51.
+- No hardware was touched; out/refs holds blob-filtered reference clones
+  (ignored).
+
+### Limits / open
+
+- The WCN readback test still has not reached Linux on hardware (EL2 abort
+  after the tester's vbmeta edit); Q47/Q48 added for the bootloader log and
+  possible C51 U-Boot chainload/control-boot path.
+- U-Boot would need a C51 Hulk port (eMMC `sdio3`, framebuffer at
+  `0x9caa8000`, own env/bootcmd; Reeder env assumes UFS prodnv).  No port
+  started.
+- Q44 (T612 GPU OPP/coherency) remains open; Reeder's T606
+  `sprd,soc-version` must not be copied to C51.
 
 ---
 
@@ -1874,6 +1918,8 @@ nothing is journalled before a panic, even though the script had truncated and r
 | Q44 | Does the C51 GPU probe with the fork's `sprd,ums9230-mali` node once the overlay enables `&gpu`, `CONFIG_DRM_PANFROST=y` and `CONFIG_SPRD_PM_DOMAINS=y`? Does T612 need an explicit GPU OPP table or coherency setup? | F13 GPU bring-up; test branch package + dmesg/GPU_ID (also Q33); cross-device E5 Panfrost comparison is in `docs/RESEARCH-GPU.md` and its glue is not directly reusable |
 | Q45 | How much of the E5-7.2 WCN stack can be ported to C51 without losing Qogirl6-specific vendor paths, and does the full stack (PUB_INT thread, GNSS power-domain close, calibration writeback, mem_pd/slp_mgr) replace the remaining stage-2 gaps? | F12 WCN bring-up; E5-7.2 is a working cross-device reference, but the WCN core differs and C51 hardware tests are still required |
 | Q46 | Can C51's SIPC modem/Trusty stack use the E5-7.2/MU300 modem ports, and does C51 use SIPA? | F15 modem bring-up; C51 stock DT has SIPC LTE/pmsys, `modem@0/1`, mailbox and Trusty, but no SIPA node was found and no C51 port exists yet |
+| Q47 | Does the C51 stock bootloader chainload a U-Boot `boot_a` v4 image, and can a C51 U-Boot port read the eMMC (`sdio3`) / SD card? | Needs a C51 board DTS/defconfig for the Nura U-Boot fork (UMS9230 clocks/SDHCI, own env/bootcmd, framebuffer at `0x9caa8000`); Reeder board is T606/UFS and its env reads UFS `prodvn`, so not directly reusable; not started |
+| Q48 | What caused the 2026-12-17 WCN readback test EL2 abort at PC `0x0` after `vbmeta_a: VERIFICATION_DISABLED` — the tester's vbmeta edit, boot.img cmdline/header handling, or vendor_boot DTBO? | Pending full bootloader log, exact fastboot/vbmeta commands, and pstore from the first bootloop; our boot/vendor_boot headers and DTBO container match stock format, but our cmdlines are longer than stock and vbmeta was hand-modified; not a WCN/SDIO failure |
 
 Resolve Q5 (clock rates) and Q8 (reboot cause) with `scripts/collect-device-facts.sh`; Q7
 needs an actual boot of the 7.1 kernel.
