@@ -26,6 +26,25 @@
 	model = "Unisoc UMS9230 HULK Board (Realme C51)";
 	compatible = "sprd,ums9230-hulk", "sprd,ums9230";
 
+	/*
+	 * Stock vendor_boot root properties.  LK's "fix dtb" stage reads
+	 * sprd,sc-id and rejects the DTB with
+	 *   "Property sprd,sc-id is not formatted correctly"
+	 *   "No matching DTB could be found"
+	 * when it is absent (2026-12-18 post-restore bootloader log).  The
+	 * stock vendor_boot DTB (stock/vendor_boot/board.dtb) has this exact
+	 * string, verified with fdtget -t s: "ums9230 1000 1000".
+	 *
+	 * sprd,board_id is absent in the stock DTB and LK logs it as <null>;
+	 * do not invent it here.  cpuinfo_hardware/soc-* are copied from the
+	 * same stock root for completeness; the log only identifies
+	 * sprd,sc-id as an LK match key.
+	 */
+	cpuinfo_hardware = "Unisoc ums9230";
+	soc-module = "UMS9230";
+	soc-manufacturer = "Spreadtrum";
+	sprd,sc-id = "ums9230 1000 1000";
+
 	aliases {
 		serial1 = &uart1;
 		mmc0 = &sdio3;

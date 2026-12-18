@@ -80,15 +80,29 @@ It powers the Marlin3 Lite WCN chip, brings up SDIO function 1 and READS
 registers only.  It does NOT upload firmware, start the WCN core, start GNSS,
 or bring up Wi-Fi/Bluetooth.
 
-Flash exactly these two files, nothing else:
+DO NOT modify, flash or disable vbmeta (vbmeta_a/vbmeta_b/avbmeta_rs)!
+The device is unlocked and LK already skips boot-image verification.  Editing
+vbmeta flags has crashed the stock LK in its own AVB code (instruction abort
+at EL2 PC 0x0) and is not needed.
 
-    fastboot flash boot boot.img
+Check the active slot first:
+
+    fastboot getvar current-slot
+
+Use the active boot slot (for slot a: boot_a, for slot b: boot_b):
+
+    fastboot flash boot_a boot.img
     fastboot flash vendor_boot vendor_boot.img
     fastboot reboot
 
+(If current-slot is b, use boot_b instead of boot_a.  The earlier C51 test
+used the generic vendor_boot name; leave vbmeta untouched.)
+
 There is no separate DTBO to flash; it is inside vendor_boot.img.  The images
 are unsigned, so the bootloader must be unlocked.  If fastboot refuses them,
-restore the stock images and report the exact error.
+restore the stock images and report the exact error.  Send the full
+bootloader log after flashing, including any LK lines about boot_a/b,
+sprd,sc-id, matching DTB, or vbmeta.
 
 What this build changes
 -----------------------
@@ -138,7 +152,18 @@ Restore
 -------
 The stock boot/vendor_boot images are in the phone's stock backup
 (/sdcard/Compressed/stock/).  Restore them with fastboot if this test leaves
-the phone unable to boot.  You flash; this package does not touch the device.
+the phone unable to boot.  Check fastboot getvar current-slot first and flash
+the active boot slot:
+
+    # slot a:
+    fastboot flash boot_a /path/to/stock/boot.img
+    # OR slot b:
+    fastboot flash boot_b /path/to/stock/boot.img
+    fastboot flash vendor_boot /path/to/stock/vendor_boot.img
+    fastboot reboot
+
+Do NOT modify or flash vbmeta.  You flash; this package does not touch the
+device.
 EOF
 
 cat > "$out/README.md" <<EOF
@@ -148,9 +173,18 @@ cat > "$out/README.md" <<EOF
 bootloader required. The tester flashes; the agent does not write to the
 device.
 
+**DO NOT modify, flash or disable vbmeta** (vbmeta_a/vbmeta_b/avbmeta_rs).
+The device is unlocked and LK skips boot-image verification; editing vbmeta
+flags crashes stock LK in its own AVB code (EL2 PC 0x0).  Leave it untouched.
+Check `fastboot getvar current-slot` and flash the active `boot_a` or `boot_b`;
+the earlier C51 test used `fastboot flash vendor_boot vendor_boot.img`.  Send
+the full bootloader log after flashing.
+
 This build enables \`sdio1\` and the Marlin3 Lite WCN node, powers the chip and
 reads registers over SDIO function 1. It does **not** upload firmware, start
-the WCN core, start GNSS, or bring up Wi-Fi/Bluetooth.
+the WCN core, start GNSS, or bring up Wi-Fi/Bluetooth.  The DTB carries the
+stock root \`sprd,sc-id = "ums9230 1000 1000"\` string required by LK's DTB
+matching.
 
 ## Package contents
 
@@ -189,15 +223,25 @@ $vendor_sha  vendor_boot.img
 
 ## Flash
 
-Phone in fastboot, bootloader unlocked:
+Phone in fastboot, bootloader unlocked.  Check the active slot first:
 
 \`\`\`sh
-fastboot flash boot boot.img
+fastboot getvar current-slot
+\`\`\`
+
+On slot a (the tester's slot):
+
+\`\`\`sh
+fastboot flash boot_a boot.img
 fastboot flash vendor_boot vendor_boot.img
 fastboot reboot
 \`\`\`
 
-No other partition is written. Do not flash a \`.dtbo\` separately.
+On slot b use \`fastboot flash boot_b boot.img\`; keep
+\`fastboot flash vendor_boot vendor_boot.img\` (prior C51 test command).
+Do **not** modify, flash or disable vbmeta; leave it untouched.  No other
+partition is written. Do not flash a \`.dtbo\` separately.  Send the full
+bootloader log after flashing.
 
 ## Expected result
 
@@ -220,15 +264,18 @@ known-good first-boot package remains on the test phone at
 
 ## Restore stock
 
-Keep the stock \`boot.img\` and \`vendor_boot.img\` before flashing, then:
+Keep the stock \`boot.img\` and \`vendor_boot.img\` before flashing.  Check
+\`fastboot getvar current-slot\` and restore the active boot slot:
 
 \`\`\`sh
-fastboot flash boot /path/to/stock/boot.img
+# slot a: fastboot flash boot_a /path/to/stock/boot.img
+# slot b: fastboot flash boot_b /path/to/stock/boot.img
 fastboot flash vendor_boot /path/to/stock/vendor_boot.img
 fastboot reboot
 \`\`\`
 
-Do not lock the bootloader and do not wipe data.
+Do not modify or flash vbmeta.  Do not lock the bootloader and do not wipe
+data.
 EOF
 
 (cd "$out" && sha256sum boot.img vendor_boot.img > SHA256SUMS.txt)

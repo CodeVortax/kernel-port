@@ -74,6 +74,17 @@ for f in "$kernel" "$dtb" \
 	[ -f "$f" ] || { echo "missing: $f" >&2; exit 1; }
 done
 
+# LK's "fix dtb" stage requires the stock root sc-id string; refuse to pack a
+# DTB that would be rejected with "Property sprd,sc-id is not formatted
+# correctly".  fdtget is optional here; CI has an unconditional check.
+if command -v fdtget >/dev/null 2>&1; then
+	sc_id=$(fdtget -t s "$dtb" / sprd,sc-id 2>/dev/null || true)
+	if [ "$sc_id" != "ums9230 1000 1000" ]; then
+		echo "error: $dtb root sprd,sc-id is '$sc_id', expected 'ums9230 1000 1000'" >&2
+		exit 1
+	fi
+fi
+
 if ! command -v mkbootimg >/dev/null 2>&1 &&
    [ ! -f "$script_dir/tools/mkbootimg.py" ]; then
 	echo "mkbootimg not found in PATH and $script_dir/tools/mkbootimg.py is missing" >&2

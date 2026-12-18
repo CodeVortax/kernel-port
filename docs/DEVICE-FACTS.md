@@ -81,6 +81,43 @@ Android (8508608, based on r450784e) clang version 14.0.7, LLD 14.0.7
 Extracted artefacts live in `kernel-port/stock/` (`vendor_boot/board.dts` is the decompiled
 base DT, `vendor_boot/dtb` the raw DTBO, `boot/kernel` the stock Image).
 
+### LK fix-DTB root properties and vbmeta (verified 2026-12-18)
+
+`fdtget` on the stock vendor_boot FDT (`stock/vendor_boot/board.dtb`) gives the
+complete root property set; properties relevant to LK are:
+
+| property | stock value/type | our overlay before fix |
+|---|---|---|
+| `sprd,sc-id` | string `"ums9230 1000 1000"` | absent |
+| `sprd,board_id` | absent (LK prints `<null>`) | absent, left absent |
+| `cpuinfo_hardware` | string `"Unisoc ums9230"` | absent |
+| `soc-module` | string `"UMS9230"` | absent |
+| `soc-manufacturer` | string `"Spreadtrum"` | absent |
+| `model` | string `"Spreadtrum UMS9230 1H10 SoC"` | `"Unisoc UMS9230 HULK Board (Realme C51)"` |
+| `compatible` | string `"sprd,ums9230"` | `"sprd,ums9230-hulk"`, `"sprd,ums9230"` |
+| `#address-cells` / `#size-cells` | `<2>` / `<2>` | `<2>` / `<2>` |
+| `interrupt-parent` | `<1>` | `<1>` |
+
+Verified from the tester's 2026-12-18 `post-restore-uboot-log.txt` (slot A):
+
+- With vbmeta untouched, stock LK accepted the stock vendor_boot DTB and printed
+  `sprd,sc-id=ums9230 1000 1000` (LK's control DT says `ums9230 hulk 1000`);
+  LK also reads `sprd,board_id` and printed `<null>` for stock.
+- Our pre-fix vendor_boot DTB (offset `0x2279040`, size `0xc175`) was rejected at
+  `loading fix dtb` with `Property sprd,sc-id is not formatted correctly` →
+  `No matching DTB could be found` → `panic: kernel_dtb_parse thread is error`
+  (34 times).
+- Editing `vbmeta_a` flags caused stock LK itself to crash right after
+  `vbmeta_a: VERIFICATION_DISABLED bit is set`: instruction abort, PC `0x0`,
+  ESR `0x8600000d`, EL2, `elr=0`, `x3=0` (5 times). The device is unlocked and
+  LK logs `Device Status is unlock, skip boot image verify` and
+  `allow verification error`; no vbmeta edit is needed.
+
+The overlay DTS now carries the exact stock `sprd,sc-id`, `cpuinfo_hardware`,
+`soc-module` and `soc-manufacturer` strings; `sprd,board_id` remains absent.
+CI verifies the built DTB's `sprd,sc-id` with `fdtget` (Q48 explained above;
+Q47 remains the chainload hardware verification).
+
 ### Packaging facts (verified 2026-12-11)
 
 - Stock `boot.img`: the 49,789,440 B kernel ends at 49,795,072; a **16 KiB

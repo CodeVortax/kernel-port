@@ -76,7 +76,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
-            bc bison flex libssl-dev libelf-dev clang lld llvm
+            bc bison flex libssl-dev libelf-dev clang lld llvm \
+            device-tree-compiler
           # LLVM=1 needs the unversioned llvm-* names on PATH.
           for t in llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-readelf llvm-strip; do
             command -v "$t" >/dev/null 2>&1 || \
@@ -182,6 +183,18 @@ jobs:
           ls -l arch/arm64/boot/dts/sprd/ums9230-hulk.dtb
           file arch/arm64/boot/Image arch/arm64/boot/dts/sprd/ums9230-hulk.dtb
 
+      - name: Verify LK DTB root properties
+        run: |
+          set -eux
+          cd kernel
+          dtb=arch/arm64/boot/dts/sprd/ums9230-hulk.dtb
+          sc_id=$(fdtget -t s "$dtb" / sprd,sc-id)
+          test "$sc_id" = "ums9230 1000 1000"
+          test "$(fdtget -t s "$dtb" / cpuinfo_hardware)" = "Unisoc ums9230"
+          test "$(fdtget -t s "$dtb" / soc-module)" = "UMS9230"
+          test "$(fdtget -t s "$dtb" / soc-manufacturer)" = "Spreadtrum"
+          echo "LK root sc-id OK: $sc_id"
+
       - name: Upload artefacts
         uses: actions/upload-artifact@v4
         with:
@@ -224,7 +237,8 @@ jobs:
       - name: Install packaging tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends zip unzip
+          sudo apt-get install -y -qq --no-install-recommends zip unzip \
+            device-tree-compiler
 
       - name: Download kernel artefacts
         uses: actions/download-artifact@v4

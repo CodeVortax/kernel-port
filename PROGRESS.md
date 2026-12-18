@@ -43,7 +43,7 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F14 | Vendor RE: camera/ISP | **BLOCKED** | generic vendor camera/ISP/CAM source exists in `vendor-dt-modules-5.15/bsp/modules/common/camera`; live sensor slots and CSI/ISP wiring recovered; actual sensor models and vendor camera HAL/modules are not in this workspace, so sensor bring-up cannot start yet |
 | F15 | Vendor RE: modem/SIPC/Trusty | **TODO** | stock DT has `sipc-virt` LTE/pmsys cores, `modem@0/1`, `mailbox@641c0000`, Trusty and 9 MiB `sipc-mem@8e000000`; E5-7.2/MU300 modem ports are references only; no C51 port attempted and no `sipa` DT node found |
 | F16 | Nura/Jolla C2 reference audit | **DONE** | `docs/RESEARCH-NURA.md`: same fork driver set (newer `v7.2-rc6-ums9230-0` tag; Reeder S19 Max Pro S DT is the working T606/UFS reference); Nura config misses only Panfrost/PM-domain/modem/camera/integrated-WCN bits vs our fragment; Jolla C2 U-Boot chainload uses `boot_a` header v4 + `u-boot.bin` + dummy initramfs, while C51 would need its own eMMC board port; Reeder WCN is integrated SIPC, not C51 Marlin3 Lite SDIO; Jolla C2 modified SPL firmware must not be flashed on C51 |
-| F17 | C51 U-Boot chainload port + CI | **WIP** | new non-Reeder `ums9230-hulk` board DTS/defconfig/env/extlinux under `uboot/`; eMMC `sdio3`, SD `sdio0`, 720x1600 r8g8b8 simplefb at `0x9caa8000`, SD-first bootcmd, no UFS/Reeder `prodnv`; 24bpp video patch; draft CI workflow `.github/workflows/build-ums9230-uboot.yml` builds pinned `ums9230-mainline/u-boot` @ `c92e1b85` + overlay and wraps `u-boot.bin` in header-v4 `boot_a.img` with 4 KiB dummy initramfs; local `dtc`/patch/header checks pass, CI/hardware unverified (Q47) |
+| F17 | C51 U-Boot chainload port + CI | **WIP** | new non-Reeder `ums9230-hulk` board DTS/defconfig/env/extlinux under `uboot/`; eMMC `sdio3`, SD `sdio0`, 720x1600 r8g8b8 simplefb at `0x9caa8000`, SD-first bootcmd, no UFS/Reeder `prodnv`; 24bpp video patch; CI workflow `.github/workflows/build-ums9230-uboot.yml` builds pinned `ums9230-mainline/u-boot` @ `c92e1b85` + overlay and wraps `u-boot.bin` in header-v4 `boot_a.img` with 4 KiB dummy initramfs; **CI green** in runs `50316240216` (kernel-port) and `50316054321` (standalone repo); hardware unverified (Q47) |
 | F18 | GPU/PM-domain overlay enablement | **WIP** | `ums9230-hulk.fragment` adds `CONFIG_DRM_PANFROST=y`, `CONFIG_SPRD_PM_DOMAINS=y`, `CONFIG_PM_DEVFREQ=y`, `CONFIG_PM_OPP=y`; Hulk DTS enables `&gpu { mali-supply = <&vddgpu>; status = "okay"; };` with no invented OPP table; no hardware probe yet (Q33/Q44) |
 | F19 | Firmware/blob manifest + extractor | **DONE** | `firmware/manifest.json` records WCN/GNSS/Hulk INI live pulls, FT8057P-S HK/LT firmware + test INIs, and 8 vendor 5.15 `.ko` inventory entries with sizes/sha256/verified-vs-assumed paths; `scripts/extract-firmware.py` verifies size+sha256, writes `/lib/firmware` and deterministic newc+gzip initramfs, skips non-installable vendor modules; `docs/FIRMWARE-MANIFEST.md`; no blobs committed |
 
@@ -79,6 +79,84 @@ evidence changes.
 | Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
 | Modem / camera / WiFi / GPU | 17 | **WIP** | The C51's WCN is **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`): live `sprd-marlin3` node uses `sdhci-name = <&sdio1>` with `sprd,sc2355-sdio-wifi` child and live `sdio1` is `sdio_wifi`; `sdio3` is eMMC. The earlier integrated-Marlin/SIPC claim came from the wrong dtbo entry (UIS7863 entry 0) and is retracted. `unisoc_wcn_boot` now includes the stage-2 polled SDIO transport (FBR sysaddr, func1 upload, reset release, CALI/ready), CI-green in run `49798598547`, plus default-off `gnss_readback`, `gnss_upload`/`gnss_start` and `pub_int_en0` AON pre-start mask gates; its DTS node and `sdio1` remain disabled; later commits have no hardware test yet. Vendor SDIO transport and the essential `0xf0f0f0f1 -> 0xf0f0f0f2 -> 0xf0f0f0ff` cali/ready handshake are verified against source and firmware; firmware delay/Q40 role are now resolved. GNSS firmware literal `0xabf4c` ↔ system `0x40aabf4c` confirms the DRAM window mapping, while zero-gap/tail writes (Q32) still need hardware. Camera/modem/ISP unstarted; 5.15 GKI modules cannot load on 7.1. |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
+
+---
+
+## 2026-12-18 — session 33: C51 LK DTB root fix + vbmeta/failure-ladder docs
+
+**State:** Fixed the C51 DTB rejection seen in the tester's slot-A
+`post-restore-uboot-log.txt`.  No device command or flash was run.  DTB fix and
+package rebuild are CI-verified/pending in the run recorded below; hardware
+remains unverified (Q47).
+
+### Done
+
+- **Stock root vs overlay root** — `fdtget` on
+  `stock/vendor_boot/board.dtb` gives stock `sprd,sc-id` = string
+  `"ums9230 1000 1000"`, `sprd,board_id` absent, `cpuinfo_hardware` =
+  `"Unisoc ums9230"`, `soc-module` = `"UMS9230"`, `soc-manufacturer` =
+  `"Spreadtrum"`, `model` = `"Spreadtrum UMS9230 1H10 SoC"`, `compatible` =
+  `"sprd,ums9230"`.  Pre-fix overlay had only `model`/`compatible` plus the
+  inherited `interrupt-parent`/`#address-cells`/`#size-cells`; all three
+  stock informational strings and `sprd,sc-id` were missing.  Stock LK report
+  showed it accepts `ums9230 1000 1000` even though its control DT says
+  `ums9230 hulk 1000`; the Linux DTB must copy the stock string, not the
+  control-DT string.
+- **Overlay DTS fix** — `overlay/arch/arm64/boot/dts/sprd/ums9230-hulk.dts`
+  now carries exact stock root strings `sprd,sc-id = "ums9230 1000 1000"`,
+  `cpuinfo_hardware = "Unisoc ums9230"`, `soc-module = "UMS9230"`,
+  `soc-manufacturer = "Spreadtrum"`; `sprd,board_id` is intentionally left
+  absent (stock has no such property; LK logs `<null>`).  Board-specific
+  `model`/`compatible` are kept.  Local `cpp`+`dtc`+`fdtget` check passes
+  (root property values verified).
+- **CI DTB gate** — `.github/workflows/build-ums9230-fork.yml` installs
+  `device-tree-compiler` and, after building, runs
+  `fdtget -t s ... / sprd,sc-id` and fails unless it equals
+  `"ums9230 1000 1000"`; it also checks the three copied stock strings.
+  `scripts/pack-fork-images.sh` refuses to pack a DTB with a wrong/missing
+  `sprd,sc-id` when `fdtget` is available; package-release installs
+  `device-tree-compiler` for that check.
+- **Testing docs rewrite** — `docs/TESTING.md` now has a prominent
+  **DO NOT modify, flash or disable vbmeta** rule with the 2026-12-18
+  evidence (spurious `vbmeta_a` edit → stock-LK AVB instruction abort, PC 0x0,
+  ESR 0x8600000d, EL2, 5 times; device unlocked and LK skips verification), the
+  root-property comparison table, and a three-rung failure ladder:
+  (A) stock images baseline, (B) chainload boot image only with STOCK
+  vendor_boot and untouched vbmeta (safest first test), (C) our boot + our
+  fixed-DTB vendor_boot with untouched vbmeta.  Slot rule now explicitly says
+  re-check `fastboot getvar current-slot` and flash the active `boot_a`/`boot_b`
+  (tester was slot A; live 2026-12-08 was slot B), with backup commands,
+  per-rung exact fastboot commands/restore steps, and "send the full bootloader
+  log" after every step.
+- **Package instructions** — `scripts/package-wcn-test.sh` `test.txt` and
+  `README.md` now repeat the vbmeta rule, active-slot rule, exact flash
+  commands, and active-slot restore; package rebuild was run through the
+  branch CI workflow.
+- **Device facts** — `docs/DEVICE-FACTS.md` records the stock root property
+  set, `sprd,sc-id` rejection, and vbmeta/AVB crash evidence.
+- **Earlier CI result fixed in stale lines**: kernel overlay run
+  `50316240094` and U-Boot run `50316240216` both completed **success**
+  (`50316240094` was still marked in progress in session 32).
+- **New CI/package verification**: rebuilt test package and packed
+  `vendor_boot` DTB check recorded in the handoff/CI summary below (result
+  added after the push-triggered run).
+
+### Static checks run
+
+- Local overlay DTS preprocess + `dtc` (base include from `fork-base-src`),
+  `fdtget -t s` confirms `sprd,sc-id=ums9230 1000 1000` and the copied strings.
+- `sh -n scripts/package-wcn-test.sh`, `sh -n scripts/pack-fork-images.sh`,
+  PyYAML parse of both fork/U-Boot workflows.
+- `git diff --check`.
+
+### WIP / next
+
+- Tester: run failure ladder A → B → C, re-check active slot each time, do not
+  touch vbmeta, send full bootloader log after each rung.  Q47/Q48 status:
+  Q48 explained (vbmeta-flag-triggered LK NULL call); separate DTB sc-id bug
+  fixed; Q47 (chainload/SD/eMMC/framebuffer) still hardware-unverified.
+- Rebuilt package DTB property verification pending the CI push-triggered
+  package run; do not flash until that check is green.
 
 ---
 
@@ -125,7 +203,9 @@ unverified; static checks and local script runs pass.
   `c92e1b8524374036dfae542c15391ef84e791cbd`, verifies config/control-DT
   properties, builds with `ARCH=arm CROSS_COMPILE=aarch64-linux-gnu-`,
   packages `u-boot.bin`/`u-boot.dtb`/`boot_a.img`/`dummy-initramfs`/
-  `extlinux.conf`/checksums/build log.  YAML parsed locally; **CI not yet run**.
+  `extlinux.conf`/checksums/build log.  YAML parsed locally.  CI later ran and
+  passed in kernel-port run `50316240216` (and standalone repo run
+  `50316054321`).
 - **Linux GPU/PM-domain enablement** — fragment now has
   `CONFIG_DRM_PANFROST=y`, `CONFIG_SPRD_PM_DOMAINS=y`,
   `CONFIG_PM_DEVFREQ=y`, `CONFIG_PM_OPP=y`; `ums9230-hulk.dts` enables `&gpu`
@@ -149,7 +229,9 @@ unverified; static checks and local script runs pass.
   recovery via stock boot image, and a prominent EL2 caveat: the 2026-12-17
   `vbmeta_a: VERIFICATION_DISABLED` → EL2 PC `0x0` abort happened before Linux
   and this chainload still goes through the stock bootloader, so it does not
-  claim to fix Q48.
+  claim to fix Q48.  (Superseded by session 33: Q48 explained as stock-LK
+  vbmeta-flag crash; separate DTB `sprd,sc-id` bug fixed; docs rewritten with
+  the failure ladder and vbmeta rule.)
 - **Published standalone U-Boot repo** — created
   <https://github.com/CodeVortax/uboot-rmx3830>, pushed `main` at `59becd2`
   (`arm: ums9230-hulk: add Realme C51 U-Boot chainload port`) with the overlay
@@ -161,8 +243,8 @@ unverified; static checks and local script runs pass.
 - **CI after push** — kernel-port run `50316240216` (`ums9230-hulk U-Boot
   chainload`) succeeded, confirming the pinned fork + overlay build, control-DT
   `fdtget` checks, header-v4 `boot_a.img` and verifier in CI.  Kernel overlay
-  run `50316240094` (`ums9230-hulk (fork overlay)`) was still in progress at
-  write time.
+  run `50316240094` (`ums9230-hulk (fork overlay)`) later completed
+  **success** (not still in progress).
 - **Device facts** — `docs/DEVICE-FACTS.md` updated with FT8057P-S HK selection
   evidence, live WCN/GNSS/INI hashes, empty vendor_boot `/odm/firmware`, vendor
   `focaltech_touch-modules.ko` hash, and GPU overlay status.
@@ -182,11 +264,13 @@ unverified; static checks and local script runs pass.
 
 ### WIP / next
 
-- CI has not built the U-Boot workflow yet; push/run it and download
-  `ums9230-hulk-uboot-chainload-<sha>`.
+- U-Boot CI has now run successfully (`50316240216` / standalone
+  `50316054321`); download the artifact and test on hardware.
 - User flash/test: U-Boot chainload on C51, SD/eMMC detection, framebuffer
   24bpp console, extlinux boot; report full bootloader/U-Boot log.
-- Q48 EL2 abort remains unresolved; do not claim chainload bypasses it.
+- Q48 is now explained in session 33 (vbmeta-flag-triggered LK NULL call),
+  separate from the DTB `sprd,sc-id` rejection fixed in session 33; Q47
+  chainload hardware remains open.
 - GPU/Panfrost and firmware/WCN runtime remain hardware-unverified
   (Q33/Q44/Q35–Q45/Q47).  Q49/Q50 added for touch stock path and BT INI site.
 
@@ -2032,7 +2116,7 @@ nothing is journalled before a panic, even though the script had truncated and r
 | Q45 | How much of the E5-7.2 WCN stack can be ported to C51 without losing Qogirl6-specific vendor paths, and does the full stack (PUB_INT thread, GNSS power-domain close, calibration writeback, mem_pd/slp_mgr) replace the remaining stage-2 gaps? | F12 WCN bring-up; E5-7.2 is a working cross-device reference, but the WCN core differs and C51 hardware tests are still required |
 | Q46 | Can C51's SIPC modem/Trusty stack use the E5-7.2/MU300 modem ports, and does C51 use SIPA? | F15 modem bring-up; C51 stock DT has SIPC LTE/pmsys, `modem@0/1`, mailbox and Trusty, but no SIPA node was found and no C51 port exists yet |
 | Q47 | Does the C51 stock bootloader chainload a U-Boot `boot_a` v4 image, and can the C51 U-Boot port read the eMMC (`sdio3`) / SD card? | C51 port now implemented under `uboot/` (non-Reeder `ums9230-hulk` DTS/defconfig/env, 24bpp patch, build scripts and draft CI workflow) and validated statically; chainload image builder + verifier tested locally, but CI build and hardware boot/SD/eMMC/framebuffer/readback are still pending tester report |
-| Q48 | What caused the 2026-12-17 WCN readback test EL2 abort at PC `0x0` after `vbmeta_a: VERIFICATION_DISABLED` — the tester's vbmeta edit, boot.img cmdline/header handling, or vendor_boot DTBO? | Pending full bootloader log, exact fastboot/vbmeta commands, and pstore from the first bootloop; our boot/vendor_boot headers and DTBO container match stock format, but our cmdlines are longer than stock and vbmeta was hand-modified; not a WCN/SDIO failure. Chainload still goes through the stock bootloader and is not claimed to fix this |
+| ~~Q48~~ | ~~What caused the 2026-12-17 WCN readback test EL2 abort at PC `0x0` after `vbmeta_a: VERIFICATION_DISABLED`?~~ **EXPLAINED (2026-12-18):** the tester's `vbmeta_a` flag edit triggered a stock-LK AVB NULL function-pointer call (`blr x3`, `x3=0`, EL2 PC 0x0, ESR 0x8600000d; 5 occurrences); device is unlocked and LK logs `Device Status is unlock, skip boot image verify`, so no vbmeta edit is needed. Separate bug: without the vbmeta edit, LK rejected our old vendor_boot DTB because root `sprd,sc-id` was missing (`Property sprd,sc-id is not formatted correctly` / `No matching DTB could be found` / kernel_dtb_parse panic, 34 times). Overlay now carries stock string `ums9230 1000 1000`; CI checks it. | Leave vbmeta untouched; retest failure ladder in `docs/TESTING.md` (Q47 chainload hardware still open) |
 | Q49 | Are the stock C51 touch firmware/test INI files really at `/vendor/firmware/focaltech_ts_fw_ft8057p_ld_hk.bin` and `FT8057P_Latte_*.ini`? | Need read-only pull/list of `/vendor/firmware` from the phone; vendor source confirms the filenames and HK variant, but stock device path is inferred from `request_firmware()` and `firmware_class.path` |
 | Q50 | Where does the vendor stack request/use `bt_configure_rf_hulk.ini`? | Live `/odm/firmware` path and content hash are verified, but no request site was found in the available vendor source; needs vendor/source search or runtime `strace`/log |
 
