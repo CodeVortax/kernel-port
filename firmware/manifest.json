@@ -1,0 +1,312 @@
+{
+  "schema": 1,
+  "device": "Realme C51 (RMX3830 / ums9230-hulk)",
+  "description": "Verified firmware and vendor-driver blob inventory for the Linux 7.1 postmarketOS-style port. This manifest records metadata only; no proprietary blobs are committed to this repository.",
+  "firmware_install_root": "/lib/firmware",
+  "kernel_firmware_class_paths": [
+    "/lib/firmware",
+    "/odm/firmware",
+    "/vendor/firmware"
+  ],
+  "notes": [
+    "WCN/GNSS blobs were pulled read-only from the live C51 /odm/firmware; the stock vendor_boot ramdisk contains an empty /odm/firmware directory only.",
+    "Touch firmware and test INI files come from the vendor FocalTech source tree; the exact stock /vendor/firmware location has not been pulled from the device and is recorded as an assumption.",
+    "Vendor .ko files are 5.15 GKI/Android-ABI modules and must not be loaded on Linux 7.1. They are inventoried here for provenance only and are intentionally not installed by the extractor.",
+    "The C51 panel lcd_name is lcd_ft8057p_s_ld_mipi_hd, which matches LCD_NAME_HK in the vendor FocalTech driver, so focaltech_ts_fw_ft8057p_ld_hk.bin is the selected touch firmware."
+  ],
+  "entries": [
+    {
+      "name": "wcnmodem.bin",
+      "class": "firmware",
+      "description": "Marlin3 Lite WCN (Wi-Fi/BT/FM) Cortex-M firmware image.",
+      "stock_path": "/odm/firmware/wcnmodem.bin",
+      "stock_path_verified": true,
+      "stock_path_evidence": "live read-only pull from C51 /odm/firmware; local copy work/re/wcn/wcnmodem.bin",
+      "vendor_image_path": "live /odm/firmware/wcnmodem.bin (vendor_boot ramdisk /odm/firmware is empty)",
+      "source_candidates": [
+        "work/re/wcn/wcnmodem.bin"
+      ],
+      "install": true,
+      "install_path": "wcnmodem.bin",
+      "size": 947120,
+      "sha256": "cd5d7a50568c1e74f7ccc5bf12f5cecdee811cedf7caef384d729f6a84de102a",
+      "required_for_wcn": true,
+      "verified": true
+    },
+    {
+      "name": "gnssmodem.bin",
+      "class": "firmware",
+      "description": "Marlin3 Lite GNSS firmware image. Vendor gnss_download_firmware() requests this once, so it must be present in the early initramfs or /lib/firmware before GNSS starts.",
+      "stock_path": "/odm/firmware/gnssmodem.bin",
+      "stock_path_verified": true,
+      "stock_path_evidence": "live read-only pull from C51 /odm/firmware; local copy work/re/wcn/gnssmodem.bin",
+      "vendor_image_path": "live /odm/firmware/gnssmodem.bin (vendor_boot ramdisk /odm/firmware is empty)",
+      "source_candidates": [
+        "work/re/wcn/gnssmodem.bin"
+      ],
+      "install": true,
+      "install_path": "gnssmodem.bin",
+      "size": 595970,
+      "sha256": "83b1b72834ad1f609cb7c745af4182204a229297ffa429760e2daa7bc581dbac",
+      "required_for_wcn": true,
+      "verified": true
+    },
+    {
+      "name": "wifi_board_config_hulk.ini",
+      "class": "firmware",
+      "description": "C51 Hulk Wi-Fi board configuration. hw_param.c selects SYSTEM_WIFI_CONFIG_FILE_HULK = wifi_board_config_hulk.ini.",
+      "stock_path": "/odm/firmware/wifi_board_config_hulk.ini",
+      "stock_path_verified": true,
+      "stock_path_evidence": "live read-only pull from C51 /odm/firmware; local copy work/re/wcn/wifi_board_config_hulk.ini",
+      "vendor_image_path": "live /odm/firmware/wifi_board_config_hulk.ini (vendor_boot ramdisk /odm/firmware is empty)",
+      "source_candidates": [
+        "work/re/wcn/wifi_board_config_hulk.ini"
+      ],
+      "install": true,
+      "install_path": "wifi_board_config_hulk.ini",
+      "size": 7154,
+      "sha256": "9ad75c4154f7fc3547f37f3f12f4c4e8da0f2d91505df5ecdb4a11e9be2e8545",
+      "required_for_wcn": true,
+      "verified": true
+    },
+    {
+      "name": "bt_configure_rf_hulk.ini",
+      "class": "firmware",
+      "description": "C51 Hulk Bluetooth RF configuration file present in /odm/firmware.",
+      "stock_path": "/odm/firmware/bt_configure_rf_hulk.ini",
+      "stock_path_verified": true,
+      "stock_path_evidence": "live read-only pull from C51 /odm/firmware; local copy work/re/wcn/bt_configure_rf_hulk.ini",
+      "vendor_image_path": "live /odm/firmware/bt_configure_rf_hulk.ini (vendor_boot ramdisk /odm/firmware is empty)",
+      "source_candidates": [
+        "work/re/wcn/bt_configure_rf_hulk.ini"
+      ],
+      "install": true,
+      "install_path": "bt_configure_rf_hulk.ini",
+      "size": 3115,
+      "sha256": "b2bfbcf4e3b193baf7794724a27042035b6d63a4dd26a796824d94f60c34c3b6",
+      "required_for_wcn": false,
+      "verified": true,
+      "notes": [
+        "Content and live stock path are verified. The exact driver request site for this file was not located in the available vendor source (open question)."
+      ]
+    },
+    {
+      "name": "focaltech_ts_fw_ft8057p_ld_hk.bin",
+      "class": "firmware",
+      "description": "FT8057P-S (HK panel variant) touch controller firmware. LCD_NAME_HK = lcd_ft8057p_s_ld_mipi_hd matches the C51 panel; the vendor driver requests focaltech_ts_fw_ft8057p_ld_hk.bin.",
+      "stock_path": "/vendor/firmware/focaltech_ts_fw_ft8057p_ld_hk.bin",
+      "stock_path_verified": false,
+      "stock_path_evidence": "assumed from request_firmware() basename and C51 firmware_class.path; /vendor/firmware was not pulled from the device",
+      "vendor_image_path": "vendor-dt-modules-5.15/bsp/modules/kernel5.15/touchscreen/odm/focaltech_touch/focaltech_ts_fw_ft8057p_ld_hk.bin",
+      "source_candidates": [
+        "vendor-dt-modules-5.15/bsp/modules/kernel5.15/touchscreen/odm/focaltech_touch/focaltech_ts_fw_ft8057p_ld_hk.bin"
+      ],
+      "install": true,
+      "install_path": "focaltech_ts_fw_ft8057p_ld_hk.bin",
+      "size": 258048,
+      "sha256": "33c7ca97432a5d62fc4237bf79e818cfffa8be312238cb87892ea6f230ef3dcd",
+      "required_for_touch": true,
+      "verified": true,
+      "assumptions": [
+        "Stock device location /vendor/firmware/focaltech_ts_fw_ft8057p_ld_hk.bin is inferred, not read from the phone."
+      ]
+    },
+    {
+      "name": "focaltech_ts_fw_ft8057p_ld.bin",
+      "class": "firmware",
+      "description": "FT8057P touch controller firmware for the LT panel variant (LCD_NAME_LT = lcd_ft8057p_ld_mipi_hd). Not selected by the C51 HK panel, kept for inventory completeness.",
+      "stock_path": "/vendor/firmware/focaltech_ts_fw_ft8057p_ld.bin",
+      "stock_path_verified": false,
+      "stock_path_evidence": "assumed from request_firmware() basename; /vendor/firmware was not pulled from the device",
+      "vendor_image_path": "vendor-dt-modules-5.15/bsp/modules/kernel5.15/touchscreen/odm/focaltech_touch/focaltech_ts_fw_ft8057p_ld.bin",
+      "source_candidates": [
+        "vendor-dt-modules-5.15/bsp/modules/kernel5.15/touchscreen/odm/focaltech_touch/focaltech_ts_fw_ft8057p_ld.bin"
+      ],
+      "install": true,
+      "install_path": "focaltech_ts_fw_ft8057p_ld.bin",
+      "size": 258048,
+      "sha256": "21e0298d89c948d3d9d044225b304e75d461dcb5c6ae5bf6c317e6a311fd3ca5",
+      "required_for_touch": false,
+      "verified": true,
+      "assumptions": [
+        "Stock device location /vendor/firmware/focaltech_ts_fw_ft8057p_ld.bin is inferred, not read from the phone."
+      ]
+    },
+    {
+      "name": "FT8057P_Latte_ScreenOn_Test.ini",
+      "class": "touch_test_config",
+      "description": "FT8057P-S screen-on self-test configuration requested by the vendor test driver.",
+      "stock_path": "/vendor/firmware/FT8057P_Latte_ScreenOn_Test.ini",
+      "stock_path_verified": false,
+      "stock_path_evidence": "assumed from request_firmware() basename in focaltech_test_ini.c; /vendor/firmware was not pulled from the device",
+      "vendor_image_path": "vendor-dt-modules-5.15/bsp/modules/kernel5.15/touchscreen/odm/focaltech_touch/FT8057P_Latte_ScreenOn_Test.ini",
+      "source_candidates": [
+        "vendor-dt-modules-5.15/bsp/modules/kernel5.15/touchscreen/odm/focaltech_touch/FT8057P_Latte_ScreenOn_Test.ini"
+      ],
+      "install": true,
+      "install_path": "FT8057P_Latte_ScreenOn_Test.ini",
+      "size": 5172,
+      "sha256": "c8fd1251d62fe18efd1f151bb6527f4360b797bce42693c7252359162cf7ce69",
+      "required_for_touch": false,
+      "verified": true,
+      "assumptions": [
+        "Stock device location is inferred, not read from the phone."
+      ]
+    },
+    {
+      "name": "FT8057P_Latte_ScreenOff_Test.ini",
+      "class": "touch_test_config",
+      "description": "FT8057P-S screen-off self-test configuration requested by the vendor test driver.",
+      "stock_path": "/vendor/firmware/FT8057P_Latte_ScreenOff_Test.ini",
+      "stock_path_verified": false,
+      "stock_path_evidence": "assumed from request_firmware() basename in focaltech_test_ini.c; /vendor/firmware was not pulled from the device",
+      "vendor_image_path": "vendor-dt-modules-5.15/bsp/modules/kernel5.15/touchscreen/odm/focaltech_touch/FT8057P_Latte_ScreenOff_Test.ini",
+      "source_candidates": [
+        "vendor-dt-modules-5.15/bsp/modules/kernel5.15/touchscreen/odm/focaltech_touch/FT8057P_Latte_ScreenOff_Test.ini"
+      ],
+      "install": true,
+      "install_path": "FT8057P_Latte_ScreenOff_Test.ini",
+      "size": 5172,
+      "sha256": "5ac7c59c859cb02634d3764f36f854896037a4a42cf0062c3f310039edbfd816",
+      "required_for_touch": false,
+      "verified": true,
+      "assumptions": [
+        "Stock device location is inferred, not read from the phone."
+      ]
+    },
+    {
+      "name": "unisoc_wcn_bsp.ko",
+      "class": "vendor_kernel_module",
+      "description": "Vendor Unisoc WCN BSP module.",
+      "stock_path": "/vendor/lib/modules/unisoc_wcn_bsp.ko",
+      "stock_path_verified": true,
+      "vendor_image_path": "live /vendor/lib/modules/unisoc_wcn_bsp.ko; local copy work/re/wcn/unisoc_wcn_bsp.ko",
+      "source_candidates": [
+        "work/re/wcn/unisoc_wcn_bsp.ko"
+      ],
+      "install": false,
+      "install_path": null,
+      "size": 1311272,
+      "sha256": "adf95696cfa85710d436b28ac6ad4622c8be278eb486441818905e4ae4cb27b7",
+      "verified": true,
+      "reason_not_installed": "5.15 GKI/Android-ABI vendor module; cannot load on Linux 7.1."
+    },
+    {
+      "name": "sprd_wlan_combo.ko",
+      "class": "vendor_kernel_module",
+      "description": "Vendor Spreadtrum/Unisoc WLAN combo module.",
+      "stock_path": "/vendor/lib/modules/sprd_wlan_combo.ko",
+      "stock_path_verified": true,
+      "vendor_image_path": "live /vendor/lib/modules/sprd_wlan_combo.ko; local copy work/re/wcn/sprd_wlan_combo.ko",
+      "source_candidates": [
+        "work/re/wcn/sprd_wlan_combo.ko"
+      ],
+      "install": false,
+      "install_path": null,
+      "size": 2237080,
+      "sha256": "7cd1a6a6d0ba3cd450f2305b8367746bebded131c1c0f94d821dafcc162a86c9",
+      "verified": true,
+      "reason_not_installed": "5.15 GKI/Android-ABI vendor module; cannot load on Linux 7.1."
+    },
+    {
+      "name": "sprdbt_tty.ko",
+      "class": "vendor_kernel_module",
+      "description": "Vendor Spreadtrum/Unisoc Bluetooth TTY module.",
+      "stock_path": "/vendor/lib/modules/sprdbt_tty.ko",
+      "stock_path_verified": true,
+      "vendor_image_path": "live /vendor/lib/modules/sprdbt_tty.ko; local copy work/re/wcn/sprdbt_tty.ko",
+      "source_candidates": [
+        "work/re/wcn/sprdbt_tty.ko"
+      ],
+      "install": false,
+      "install_path": null,
+      "size": 161424,
+      "sha256": "9b69ff19b2d5d9d7d29da56aca93236c7d7660c0ca062816285e8c2d3586bc4e",
+      "verified": true,
+      "reason_not_installed": "5.15 GKI/Android-ABI vendor module; cannot load on Linux 7.1."
+    },
+    {
+      "name": "sprd_fm.ko",
+      "class": "vendor_kernel_module",
+      "description": "Vendor Spreadtrum/Unisoc FM module.",
+      "stock_path": "/vendor/lib/modules/sprd_fm.ko",
+      "stock_path_verified": true,
+      "vendor_image_path": "live /vendor/lib/modules/sprd_fm.ko; local copy work/re/wcn/sprd_fm.ko",
+      "source_candidates": [
+        "work/re/wcn/sprd_fm.ko"
+      ],
+      "install": false,
+      "install_path": null,
+      "size": 217944,
+      "sha256": "7c28f65d48c28b985c20d23ecc17b0359afe7f74b961015bfe2b3243d6ec73cf",
+      "verified": true,
+      "reason_not_installed": "5.15 GKI/Android-ABI vendor module; cannot load on Linux 7.1."
+    },
+    {
+      "name": "unisoc_gnss_common_ctl_all.ko",
+      "class": "vendor_kernel_module",
+      "description": "Vendor Unisoc GNSS common control module.",
+      "stock_path": "/vendor/lib/modules/unisoc_gnss_common_ctl_all.ko",
+      "stock_path_verified": true,
+      "vendor_image_path": "live /vendor/lib/modules/unisoc_gnss_common_ctl_all.ko; local copy work/re/wcn/unisoc_gnss_common_ctl_all.ko",
+      "source_candidates": [
+        "work/re/wcn/unisoc_gnss_common_ctl_all.ko"
+      ],
+      "install": false,
+      "install_path": null,
+      "size": 54312,
+      "sha256": "fa1aed626d0ac693063af414e8113691e0b3eaf935d8c16451925c8861afe5a1",
+      "verified": true,
+      "reason_not_installed": "5.15 GKI/Android-ABI vendor module; cannot load on Linux 7.1."
+    },
+    {
+      "name": "unisoc_gnss_dbg.ko",
+      "class": "vendor_kernel_module",
+      "description": "Vendor Unisoc GNSS debug module.",
+      "stock_path": "/vendor/lib/modules/unisoc_gnss_dbg.ko",
+      "stock_path_verified": true,
+      "vendor_image_path": "live /vendor/lib/modules/unisoc_gnss_dbg.ko; local copy work/re/wcn/unisoc_gnss_dbg.ko",
+      "source_candidates": [
+        "work/re/wcn/unisoc_gnss_dbg.ko"
+      ],
+      "install": false,
+      "install_path": null,
+      "size": 37320,
+      "sha256": "b1303e6eaa28e0fc0276077656565afadaece42eaa9af9e95cb7a17379d234fe",
+      "verified": true,
+      "reason_not_installed": "5.15 GKI/Android-ABI vendor module; cannot load on Linux 7.1."
+    },
+    {
+      "name": "unisoc_gnss_pmnotify_ctl.ko",
+      "class": "vendor_kernel_module",
+      "description": "Vendor Unisoc GNSS power-notify control module.",
+      "stock_path": "/vendor/lib/modules/unisoc_gnss_pmnotify_ctl.ko",
+      "stock_path_verified": true,
+      "vendor_image_path": "live /vendor/lib/modules/unisoc_gnss_pmnotify_ctl.ko; local copy work/re/wcn/unisoc_gnss_pmnotify_ctl.ko",
+      "source_candidates": [
+        "work/re/wcn/unisoc_gnss_pmnotify_ctl.ko"
+      ],
+      "install": false,
+      "install_path": null,
+      "size": 15904,
+      "sha256": "4ca59e9f8ecc20001909f0b0eb5de3c7e4a61d458af270caf0353f1f384cfcc6",
+      "verified": true,
+      "reason_not_installed": "5.15 GKI/Android-ABI vendor module; cannot load on Linux 7.1."
+    },
+    {
+      "name": "focaltech_touch-modules.ko",
+      "class": "vendor_kernel_module",
+      "description": "Vendor FocalTech FT8057P touch driver module, extracted from the stock vendor_boot ramdisk.",
+      "stock_path": "/lib/modules/focaltech_touch-modules.ko (inside vendor_boot ramdisk)",
+      "stock_path_verified": true,
+      "vendor_image_path": "out/usb-stock/vendor_boot/vendor_ramdisk00 -> lib/modules/focaltech_touch-modules.ko",
+      "source_candidates": [],
+      "install": false,
+      "install_path": null,
+      "size": 424496,
+      "sha256": "3ee340c6fa7a2f988f9efa06db37fc138d018f00781739c5a9ba35dbead6158f",
+      "verified": true,
+      "reason_not_installed": "5.15 GKI vendor module; Linux 7.1 uses the in-tree overlay/drivers/input/touchscreen/focaltech_ft8057p port."
+    }
+  ]
+}
