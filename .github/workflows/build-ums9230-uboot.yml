@@ -1,0 +1,134 @@
+name: ums9230-hulk U-Boot chainload
+
+# Builds the C51 (RMX3830) U-Boot port from the pinned ums9230-mainline/u-boot
+# fork plus our overlay, then wraps u-boot.bin + a 4 KiB dummy initramfs in an
+# Android header-v4 boot_a image for the stock bootloader to chainload.
+# No Reeder board files are modified.
+
+on:
+  push:
+    paths:
+      - 'uboot/**'
+      - 'scripts/prepare-uboot-tree.sh'
+      - 'scripts/build-uboot-chainload.sh'
+      - 'scripts/verify-uboot-chainload.py'
+      - 'scripts/tools/mkbootimg.py'
+      - '.github/workflows/build-ums9230-uboot.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  UBOOT_URL: https://codeberg.org/ums9230-mainline/u-boot
+  UBOOT_BRANCH: ums9230
+  UBOOT_SHA: c92e1b8524374036dfae542c15391ef84e791cbd
+
+jobs:
+  build:
+    name: U-Boot + header-v4 boot_a + extlinux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout overlay repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Fetch U-Boot fork at pinned SHA
+        run: |
+          set -eux
+          git init -q uboot-src
+          cd uboot-src
+          git remote add origin "$UBOOT_URL"
+          if ! git fetch --depth=1 origin "$UBOOT_SHA"; then
+            echo "::warning::fetch by SHA failed; falling back to branch + SHA check"
+            git fetch --depth=1 origin "$UBOOT_BRANCH"
+          fi
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$UBOOT_SHA"
+          git log -1 --format='%H %s'
+
+      - name: Apply C51 overlay and 24bpp patch
+        run: scripts/prepare-uboot-tree.sh "$PWD/uboot-src"
+
+      - name: Toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            bc bison build-essential device-tree-compiler flex \
+            gcc-aarch64-linux-gnu libssl-dev python3 python3-pyelftools \
+            python3-setuptools swig
+          aarch64-linux-gnu-gcc --version | head -1
+          dtc --version
+
+      - name: Configure
+        run: |
+          set -eux
+          make -C uboot-src ARCH=arm CROSS_COMPILE=aarch64-linux-gnu- ums9230-hulk_defconfig
+          grep -E '^CONFIG_(ARM|ARCH_SPRD|TARGET_UMS9230|SYS_BOARD|SYS_CONFIG_NAME|DEFAULT_DEVICE_TREE|DEFAULT_FDT_FILE|SYS_BOOTM_LEN|BOOTSTD_FULL|BOOTSTD_DEFAULTS|SD_BOOT|OF_BOARD_SETUP|USE_PREBOOT|CMD_FASTBOOT|USB_FUNCTION_FASTBOOT|MMC_SDHCI_SPRD|VIDEO_BPP24|VIDEO_SIMPLE|SPI_SPRD_ADI|SPRD_SERIAL)=' uboot-src/.config || true
+          for s in CONFIG_ARM CONFIG_ARCH_SPRD CONFIG_SD_BOOT CONFIG_USE_PREBOOT \
+                   CONFIG_CMD_FASTBOOT CONFIG_USB_FUNCTION_FASTBOOT \
+                   CONFIG_MMC_SDHCI_SPRD CONFIG_CMD_SPI CONFIG_CMD_MMC \
+                   CONFIG_VIDEO CONFIG_VIDEO_SIMPLE CONFIG_VIDEO_BPP24 \
+                   CONFIG_SPRD_SERIAL CONFIG_SPI_SPRD_ADI; do
+            grep -q "^$s=y" uboot-src/.config || { echo "missing $s"; exit 1; }
+          done
+          grep -q '^CONFIG_SYS_BOARD="ums9230-hulk"$' uboot-src/.config
+          grep -q '^CONFIG_SYS_CONFIG_NAME="ums9230"$' uboot-src/.config
+          grep -q '^CONFIG_DEFAULT_DEVICE_TREE="ums9230-hulk"$' uboot-src/.config
+          grep -q '^CONFIG_SYS_BOOTM_LEN=0x4000000$' uboot-src/.config
+          ! grep -q '^CONFIG_OF_BOARD_SETUP=y' uboot-src/.config
+          ! grep -q '^CONFIG_UFS=y' uboot-src/.config
+
+      - name: Build
+        run: |
+          set -o pipefail
+          make -C uboot-src ARCH=arm CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" 2>&1 | tee uboot-build.log
+
+      - name: Report U-Boot warnings
+        if: always()
+        run: |
+          [ -f uboot-build.log ] || exit 0
+          echo "--- video/spi/mmc/sprd warnings ---"
+          grep -nE 'warning:|error:' uboot-build.log | grep -iE 'video|simplefb|console|sprd|ums9230|mmc|fastboot' || echo "(none)"
+
+      - name: Verify U-Boot binary and control DT
+        run: |
+          set -eux
+          test -s uboot-src/u-boot.bin
+          test -s uboot-src/u-boot.dtb
+          ls -l uboot-src/u-boot.bin uboot-src/u-boot.dtb
+          file uboot-src/u-boot.bin uboot-src/u-boot.dtb
+          test "$(fdtget -t s uboot-src/u-boot.dtb /chosen stdout-path)" = "serial1:921600n8"
+          test "$(fdtget -t s uboot-src/u-boot.dtb /chosen/framebuffer@9caa8000 format)" = "r8g8b8"
+          test "$(fdtget -t x uboot-src/u-boot.dtb /chosen/framebuffer@9caa8000 reg)" = "0 9caa8000 0 34bc00"
+          test "$(fdtget -t s uboot-src/u-boot.dtb /aliases mmc0)" = "/soc/ap-apb/sdio@201d0000"
+          test "$(fdtget -t s uboot-src/u-boot.dtb /aliases mmc1)" = "/soc/ap-apb/sdio@201a0000"
+          test "$(fdtget -t x uboot-src/u-boot.dtb /memory@80000000 reg)" = "0 80000000 0 fffff000"
+          test "$(fdtget -t s uboot-src/u-boot.dtb /soc/aon/spi@64200000 compatible)" = "sprd,ums9230-adi sprd,ums512-adi"
+
+      - name: Build chainload boot_a image and artifact directory
+        run: |
+          set -eux
+          scripts/build-uboot-chainload.sh \
+            --uboot-bin uboot-src/u-boot.bin \
+            --out out/uboot-chainload
+          cp uboot-src/u-boot.dtb out/uboot-chainload/u-boot.dtb
+          cp uboot-build.log out/uboot-chainload/uboot-build.log
+          python3 scripts/verify-uboot-chainload.py \
+            --image out/uboot-chainload/boot_a.img \
+            --uboot-bin out/uboot-chainload/u-boot.bin
+          (
+            cd out/uboot-chainload
+            sha256sum u-boot.bin u-boot.dtb dummy-initramfs boot_a.img extlinux.conf > SHA256SUMS
+            cat SHA256SUMS
+          )
+
+      - name: Upload chainload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ums9230-hulk-uboot-chainload-${{ github.sha }}
+          if-no-files-found: error
+          retention-days: 14
+          path: out/uboot-chainload/

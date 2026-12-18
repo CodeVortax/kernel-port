@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: (GPL-2.0 OR MIT)
+/*
+ * Realme C51 (RMX3830) - Unisoc UMS9230 HULK U-Boot board
+ *
+ * Verified C51 facts used here:
+ *   - serial console is uart1 at 921600n8 (stock cmdline stdout-path)
+ *   - eMMC is sdio3, 8-bit, non-removable (stock alias mmc0)
+ *   - SD card is sdio0, 4-bit, no GPIO card-detect wired to the AP
+ *   - WCN is sdio1 (stock alias mmc2), left disabled in U-Boot
+ *   - bootloader framebuffer is 720x1600 r8g8b8 at 0x9caa8000
+ *   - usable RAM is 0x80000000..0xfffff000 (top 4 KiB excluded)
+ *
+ * The stock bootloader loads the chainload image as an Android boot header-v4
+ * payload (active boot slot); U-Boot uses this control DT only for its own
+ * devices and passes the Linux DT from extlinux.conf to the kernel.
+ */
+
+/dts-v1/;
+
+#include "ums9230.dtsi"
+
+/ {
+	model = "Realme C51 (RMX3830)";
+	compatible = "realme,rmx3830", "sprd,ums9230";
+
+	aliases {
+		serial0 = &uart0;
+		serial1 = &uart1;
+		mmc0 = &sdio3;
+		mmc1 = &sdio0;
+		mmc2 = &sdio1;
+	};
+
+	memory@80000000 {
+		device_type = "memory";
+		reg = <0x0 0x80000000 0x0 0xfffff000>;
+	};
+
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		stdout-path = "serial1:921600n8";
+
+		framebuffer@9caa8000 {
+			compatible = "simple-framebuffer";
+			reg = <0x0 0x9caa8000 0x0 (720 * 1600 * 3)>;
+			width = <720>;
+			height = <1600>;
+			stride = <(720 * 3)>;
+			format = "r8g8b8";
+		};
+	};
+};
+
+/*
+ * SD card slot.  The stock C51 node has no AP GPIO card-detect; the vendor
+ * controller uses a PMIC/ADI detect register not implemented by U-Boot's
+ * sdhci-sprd, so poll for the card.  UHS tuning is not implemented by this
+ * U-Boot driver; stay at 3.3 V high-speed.
+ */
+&sdio0 {
+	status = "okay";
+	bus-width = <4>;
+	cap-sd-highspeed;
+	broken-cd;
+	no-1-8-v;
+};
+
+/*
+ * eMMC.  C51 storage is eMMC on sdio3 (not UFS like Reeder S19 Max Pro S).
+ * U-Boot's sdhci-sprd has no HS200/HS400 tuning and does not switch the
+ * I/O rail to 1.8 V, so run 8-bit high-speed at 3.3 V.
+ */
+&sdio3 {
+	status = "okay";
+	bus-width = <8>;
+	non-removable;
+	cap-mmc-highspeed;
+	no-1-8-v;
+	disable-wp;
+};
+
+&uart0 {
+	status = "okay";
+};
+
+&uart1 {
+	status = "okay";
+};
+
+&usb {
+	status = "okay";
+};

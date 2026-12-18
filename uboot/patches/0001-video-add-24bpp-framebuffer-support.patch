@@ -1,0 +1,193 @@
+diff --git a/boot/fdt_simplefb.c b/boot/fdt_simplefb.c
+index 5822131..8931050 100644
+--- a/boot/fdt_simplefb.c
++++ b/boot/fdt_simplefb.c
+@@ -19,7 +19,7 @@ DECLARE_GLOBAL_DATA_PTR;
+ static int fdt_simplefb_configure_node(void *blob, int off)
+ {
+ 	int xsize, ysize;
+-	int bpix; /* log2 of bits per pixel */
++	int bpix; /* enum video_log2_bpp (not log2 for VIDEO_BPP24) */
+ 	const char *name;
+ 	ulong fb_base;
+ 	struct video_uc_plat *plat;
+@@ -57,12 +57,15 @@ static int fdt_simplefb_configure_node(void *blob, int off)
+ 	case 5: /* VIDEO_BPP32 */
+ 		name = "a8r8g8b8";
+ 		break;
++	case 6: /* VIDEO_BPP24 */
++		name = "r8g8b8";
++		break;
+ 	default:
+ 		return -EINVAL;
+ 	}
+ 
+ 	return fdt_setup_simplefb_node(blob, off, fb_base, xsize, ysize,
+-				       xsize * (1 << bpix) / 8, name);
++				       xsize * VNBYTES(bpix), name);
+ }
+ 
+ int fdt_simplefb_add_node(void *blob)
+diff --git a/drivers/video/Kconfig b/drivers/video/Kconfig
+index dfe4b3b..d9c7129 100644
+--- a/drivers/video/Kconfig
++++ b/drivers/video/Kconfig
+@@ -164,6 +164,14 @@ config VIDEO_BPP32
+ 	  this option, such displays will not be supported and console output
+ 	  will be empty.
+ 
++config VIDEO_BPP24
++	bool "Support 24-bit-per-pixel displays"
++	help
++	  Support drawing text and bitmaps onto a 24-bit-per-pixel display.
++	  Enabling this will include code to support this display. Without
++	  this option, such displays will not be supported and console output
++	  will be empty.
++
+ config VIDEO_ANSI
+ 	bool "Support ANSI escape sequences in video console"
+ 	default y if EFI_LOADER
+@@ -1376,6 +1384,14 @@ config SPL_VIDEO_BPP32
+ 	  this option, such displays will not be supported and console output
+ 	  will be empty.
+ 
++config SPL_VIDEO_BPP24
++	bool "Support 24-bit-per-pixel displays at SPL"
++	help
++	  Support drawing text and bitmaps onto a 24-bit-per-pixel display.
++	  Enabling this will include code to support this display. Without
++	  this option, such displays will not be supported and console output
++	  will be empty.
++
+ config SPL_HIDE_LOGO_VERSION
+     bool "Hide the version information on the splash screen at SPL"
+     help
+diff --git a/drivers/video/console_core.c b/drivers/video/console_core.c
+index 9393636..a1f3fd8 100644
+--- a/drivers/video/console_core.c
++++ b/drivers/video/console_core.c
+@@ -52,6 +52,8 @@ int check_bpix_support(int bpix)
+ 		return 0;
+ 	else if (bpix == VIDEO_BPP32 && CONFIG_IS_ENABLED(VIDEO_BPP32))
+ 		return 0;
++	else if (bpix == VIDEO_BPP24 && CONFIG_IS_ENABLED(VIDEO_BPP24))
++		return 0;
+ 	else
+ 		return -ENOSYS;
+ }
+@@ -64,6 +66,12 @@ inline void fill_pixel_and_goto_next(void **dstp, u32 value, int pbytes, int ste
+ 		u32 *dst = *dstp;
+ 		*dst = value;
+ 	}
++	if (pbytes == 3) {
++		/* r8g8b8 on little-endian: memory order is B, G, R. */
++		dst_byte[0] = value;
++		dst_byte[1] = value >> 8;
++		dst_byte[2] = value >> 16;
++	}
+ 	if (pbytes == 2) {
+ 		u16 *dst = *dstp;
+ 		*dst = value;
+diff --git a/drivers/video/simplefb.c b/drivers/video/simplefb.c
+index 239b006..8a374ed 100644
+--- a/drivers/video/simplefb.c
++++ b/drivers/video/simplefb.c
+@@ -62,6 +62,8 @@ static int simple_video_probe(struct udevice *dev)
+ 
+ 	if (strcmp(format, "r5g6b5") == 0) {
+ 		uc_priv->bpix = VIDEO_BPP16;
++	} else if (strcmp(format, "r8g8b8") == 0) {
++		uc_priv->bpix = VIDEO_BPP24;
+ 	} else if (strcmp(format, "a8b8g8r8") == 0 ||
+ 		   strcmp(format, "x8b8g8r8") == 0) {
+ 		uc_priv->bpix = VIDEO_BPP32;
+diff --git a/drivers/video/video-uclass.c b/drivers/video/video-uclass.c
+index 53641fc..446a94d 100644
+--- a/drivers/video/video-uclass.c
++++ b/drivers/video/video-uclass.c
+@@ -206,6 +206,19 @@ int video_fill_part(struct udevice *dev, int xstart, int ystart, int xend,
+ 			}
+ 			break;
+ 		}
++		case VIDEO_BPP24: {
++			u8 *dst = line;
++
++			if (IS_ENABLED(CONFIG_VIDEO_BPP24)) {
++				for (i = 0; i < pixels; i++) {
++					/* r8g8b8 on little-endian: B, G, R. */
++					*dst++ = colour;
++					*dst++ = colour >> 8;
++					*dst++ = colour >> 16;
++				}
++			}
++			break;
++		}
+ 		default:
+ 			return -ENOSYS;
+ 		}
+@@ -289,6 +302,20 @@ int video_fill(struct udevice *dev, u32 colour)
+ 			break;
+ 		}
+ 		fallthrough;
++	case VIDEO_BPP24:
++		if (CONFIG_IS_ENABLED(VIDEO_BPP24)) {
++			u8 *ppix = priv->fb;
++			int i;
++
++			for (i = 0; i < priv->fb_size / 3; i++) {
++				/* r8g8b8 on little-endian: B, G, R. */
++				*ppix++ = colour;
++				*ppix++ = colour >> 8;
++				*ppix++ = colour >> 16;
++			}
++			break;
++		}
++		fallthrough;
+ 	default:
+ 		memset(priv->fb, colour, priv->fb_size);
+ 		break;
+@@ -361,6 +388,14 @@ u32 video_index_to_colour(struct video_priv *priv, enum colour_idx idx)
+ 			}
+ 		}
+ 		break;
++	case VIDEO_BPP24:
++		if (CONFIG_IS_ENABLED(VIDEO_BPP24)) {
++			/* r8g8b8: red in bits 16..23, blue in 0..7. */
++			return (colours[idx].r << 16) |
++			       (colours[idx].g <<  8) |
++			       (colours[idx].b <<  0);
++		}
++		break;
+ 	default:
+ 		break;
+ 	}
+diff --git a/include/video.h b/include/video.h
+index 9ea6b67..3e095f3 100644
+--- a/include/video.h
++++ b/include/video.h
+@@ -45,8 +45,8 @@ enum video_polarity {
+ };
+ 
+ /*
+- * Bits per pixel selector. Each value n is such that the bits-per-pixel is
+- * 2 ^ n
++ * Bits per pixel selector. Most values n are such that the bits-per-pixel
++ * is 2 ^ n.  VIDEO_BPP24 is the 24-bit exception (three bytes per pixel).
+  */
+ enum video_log2_bpp {
+ 	VIDEO_BPP1	= 0,
+@@ -55,11 +55,12 @@ enum video_log2_bpp {
+ 	VIDEO_BPP8,
+ 	VIDEO_BPP16,
+ 	VIDEO_BPP32,
++	VIDEO_BPP24,
+ };
+ 
+ /* Convert enum video_log2_bpp to bytes and bits */
+-#define VNBYTES(bpix)	((1 << (bpix)) / 8)
+-#define VNBITS(bpix)	(1 << (bpix))
++#define VNBYTES(bpix)	((bpix) == VIDEO_BPP24 ? 3 : ((1 << (bpix)) / 8))
++#define VNBITS(bpix)	((bpix) == VIDEO_BPP24 ? 24 : (1 << (bpix)))
+ 
+ enum video_format {
+ 	VIDEO_UNKNOWN,
