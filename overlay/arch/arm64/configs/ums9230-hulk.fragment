@@ -111,6 +111,15 @@ CONFIG_DRM_FBDEV_EMULATION=y
 CONFIG_FB=y
 CONFIG_FRAMEBUFFER_CONSOLE=y
 
+# GPU: Mali Valhall (Panfrost) on the UMS9230H T612.  The GPU is gated by
+# the SoC power domain and the SC2730 vddgpu (DCDC_GPU) rail.  devfreq/OPP
+# support is required for Panfrost's runtime PM and clock/voltage scaling.
+# T612-specific GPU OPPs and product ID are still unverified (Q33/Q44).
+CONFIG_DRM_PANFROST=y
+CONFIG_SPRD_PM_DOMAINS=y
+CONFIG_PM_DEVFREQ=y
+CONFIG_PM_OPP=y
+
 # Panel backlight: PWM channel 2 drives the stock backlight rail on the HULK
 # board.  pwm-backlight exposes /sys/class/backlight/backlight.
 CONFIG_PWM=y

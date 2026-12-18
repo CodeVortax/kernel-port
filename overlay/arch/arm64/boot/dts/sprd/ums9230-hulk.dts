@@ -467,6 +467,18 @@
 };
 
 /*
+ * GPU: Mali Valhall JM (Panfrost) on the UMS9230H T612.  The SoC dtsi
+ * describes the GPU power domain, clocks and reset; the stock board powers
+ * it from the SC2730 vddgpu (DCDC_GPU) rail.  T612-specific GPU OPP tables
+ * and the runtime product ID are not yet verified, so no OPP table is
+ * invented here.
+ */
+&gpu {
+	mali-supply = <&vddgpu>;
+	status = "okay";
+};
+
+/*
  * Display: Unisoc DPU/DSI plus the FocalTech FT8057P-S panel.
  *
  * The panel command table is in the patch under overlay/patches and was
@@ -567,10 +579,11 @@
  * describe the same node.  The active Android overlay entry 0 is a UIS7863
  * 6H10 board and is not evidence for this phone.
  *
- * Keep both the WCN node and sdio1 disabled until the SDIO boot/upload
- * transport has been tested on hardware: the driver has the polled transport,
- * GNSS readback probe, GNSS upload/start and PUB_INT_EN0 pre-start gates behind
- * off-by-default module parameters.
+ * The integrated SIPC WCN node in ums9230.dtsi stays disabled; C51 uses
+ * only this external SDIO Marlin3 Lite node.  On this readback-test branch
+ * sdio1 and the node are enabled for the polled SDIO transport/GNSS readback
+ * probe; firmware upload, core start and the PUB_INT_EN0 pre-start gate stay
+ * behind off-by-default module parameters.
  */
 &sdio1 {
 	/* WCN readback test: let the MMC core find the freshly powered card. */
