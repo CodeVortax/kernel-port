@@ -176,8 +176,8 @@ device.
 **DO NOT modify, flash or disable vbmeta** (vbmeta_a/vbmeta_b/avbmeta_rs).
 The device is unlocked and LK skips boot-image verification; editing vbmeta
 flags crashes stock LK in its own AVB code (EL2 PC 0x0).  Leave it untouched.
-Check `fastboot getvar current-slot` and flash the active `boot_a` or `boot_b`;
-the earlier C51 test used `fastboot flash vendor_boot vendor_boot.img`.  Send
+Check \`fastboot getvar current-slot\` and flash the active \`boot_a\` or \`boot_b\`;
+the earlier C51 test used \`fastboot flash vendor_boot vendor_boot.img\`.  Send
 the full bootloader log after flashing.
 
 This build enables \`sdio1\` and the Marlin3 Lite WCN node, powers the chip and
