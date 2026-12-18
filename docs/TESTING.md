@@ -108,6 +108,42 @@ Notes (verified vs assumed):
   "Verify LK DTB root properties"). `scripts/pack-fork-images.sh` also refuses
   to pack a DTB with the wrong root value when `fdtget` is available.
 
+## 2026-12-19: the same LK stage also applies the stock `/dtbo` overlay
+
+The root-property fix was necessary but **not sufficient**.  After matching the
+base DTB, stock LK also applies the stock Hulk `/dtbo` overlay.  That overlay
+has 63 symbols in `__fixups__`; a base DTB built without `dtc -@` has no
+`__symbols__`, so libfdt fails:
+
+```text
+fdt_overlay_apply(): FDT_ERR_NOTFOUND
+merge_bootargs: cann't find chosenbootargs and bootargs_ext merge failed
+image is not a fdt
+fdt_chosen_bootargs_append: FDT_ERR_BADMAGIC
+/memory nodeoffset = -9, ddr_base: 0x80000000, ddr_size: 0xfffff000
+```
+
+The log then still jumps to Linux with the corrupt tree, which is why there is
+no kernel/earlycon output.  `docs/BOOT-LOG-ANALYSIS.md` has the interval counts:
+all 44 loads reporting DTB size `0xc1a0` and both reporting `0xc23d` show this
+failure; all 18 stock-sized `0x20f83` loads do not.
+
+**The DTB in the published `c51-test-bundle-20261218` step-C package (and in
+the rolling `wcn-readback-test` package) predates this fix.**  It is the
+`0xc23d` DTB and will still hit `FDT_ERR_NOTFOUND`; do not treat it as a
+bootable test.  A corrected package has been assembled locally at
+`out/wcn-overlay-symbols-fix/` (`kernel-test-wcn-readback-rmx3830.zip`
+sha256 `3398f1b08aec3a755ab9807f6a0d6541c5cf13712be41c609984419dcb935259`,
+`boot.img` `609a7d52…` unchanged, `vendor_boot.img`
+`fa3c82a68bddff1c711a4ad46a41e291c681a73ccfe87182d2644c4fcf8c9e4f`), but it
+is **not yet published**.  Wait for a new immutable pre-release tag before
+flashing step C.
+
+The fix is static/local verified with `fdtoverlay` (0 errors); hardware boot is
+still unverified (Q47).  The overlay-only WCN node at `/sprd-marlin3` is kept
+disabled and the mainline WCN node is `/sprd-marlin3-mainline`; see
+`docs/DTB-COMPARISON.md` for the full merged-tree comparison.
+
 ## What the U-Boot chainload path does
 
 1. The stock C51 bootloader loads an Android **header-v4** `boot` image from
@@ -123,6 +159,18 @@ Notes (verified vs assumed):
    U-Boot hardware detection is an assumption until tested (Q47).]
 4. The sample `extlinux.conf` loads the Linux `Image`, the Linux DTB
    `sprd/ums9230-hulk.dtb`, and an optional initramfs from the boot partition.
+
+Static DTB handoff audit: `uboot/board/unisoc/ums9230-hulk/ums9230-hulk.env`
+has `bootcmd=bootflow scan -lb mmc1; bootflow scan -lb mmc0` (SD first), and
+`uboot/extlinux/extlinux.conf` has `fdt /boot/sprd/ums9230-hulk.dtb`.  U-Boot's
+bootflow/extlinux path therefore loads that file and hands **it** to Linux; it
+does not hand LK's merged FDT to Linux.  The LK overlay failure described above
+is in the step-C path (Linux booted directly from `boot`/`vendor_boot`).  In
+step B, LK still loads U-Boot using the vendor_boot DTB; the stock vendor_boot
+DTB is the one LK was designed to overlay.  U-Boot itself may still use the
+control FDT LK passed, so a corrupt LK tree can prevent U-Boot from starting;
+this audit only covers the Linux DTB handoff.  Hardware remains unverified
+(Q47).
 
 The chainload still goes through the stock bootloader. It does not replace LK
 and does not protect against a modified vbmeta, which is why the vbmeta rule

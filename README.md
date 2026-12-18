@@ -96,6 +96,8 @@ git sparse-checkout disable
   WCN/GNSS/BT and modem port research (not C51 hardware verification)
 - `docs/TESTING.md` — C51 U-Boot chainload/flash test, slot handling, evidence
   to collect, recovery path and EL2 caveat
+- `docs/DTB-COMPARISON.md` / `docs/BOOT-LOG-ANALYSIS.md` — stock-vs-mainline
+  merged DTB differences and the per-DTB/per-minidump boot-log findings
 - `docs/FIRMWARE-MANIFEST.md` — firmware/vendor-module inventory, verified vs
   assumed paths, and extractor/initramfs usage
 - `scripts/` — upstream sync/build helpers plus the image packer

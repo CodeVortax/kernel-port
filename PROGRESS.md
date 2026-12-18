@@ -5,7 +5,7 @@ see `AGENTS.md` for the rules.
 
 Status legend: `DONE` · `WIP` · `BLOCKED` · `TODO`
 
-Current date (UTC): **2026-12-18**
+Current date (UTC): **2026-12-19**
 
 ---
 
@@ -46,6 +46,7 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F17 | C51 U-Boot chainload port + CI | **WIP** | new non-Reeder `ums9230-hulk` board DTS/defconfig/env/extlinux under `uboot/`; eMMC `sdio3`, SD `sdio0`, 720x1600 r8g8b8 simplefb at `0x9caa8000`, SD-first bootcmd, no UFS/Reeder `prodnv`; 24bpp video patch; CI workflow `.github/workflows/build-ums9230-uboot.yml` builds pinned `ums9230-mainline/u-boot` @ `c92e1b85` + overlay and wraps `u-boot.bin` in header-v4 `boot_a.img` with 4 KiB dummy initramfs; **CI green** in runs `50316240216` (kernel-port) and `50316054321` (standalone repo); single tester bundle release `c51-test-bundle-20261218` (pre-release) packages B/C/SD assets + START-HERE; hardware unverified (Q47) |
 | F18 | GPU/PM-domain overlay enablement | **WIP** | `ums9230-hulk.fragment` adds `CONFIG_DRM_PANFROST=y`, `CONFIG_SPRD_PM_DOMAINS=y`, `CONFIG_PM_DEVFREQ=y`, `CONFIG_PM_OPP=y`; Hulk DTS enables `&gpu { mali-supply = <&vddgpu>; status = "okay"; };` with no invented OPP table; no hardware probe yet (Q33/Q44) |
 | F19 | Firmware/blob manifest + extractor | **DONE** | `firmware/manifest.json` records WCN/GNSS/Hulk INI live pulls, FT8057P-S HK/LT firmware + test INIs, and 8 vendor 5.15 `.ko` inventory entries with sizes/sha256/verified-vs-assumed paths; `scripts/extract-firmware.py` verifies size+sha256, writes `/lib/firmware` and deterministic newc+gzip initramfs, skips non-installable vendor modules; `docs/FIRMWARE-MANIFEST.md`; no blobs committed |
+| F20 | LK `/dtbo` overlay DTB compatibility | **DONE (static)** | `dtc -@` plus 63 overlay labels/phandles; stock overlay merges with `fdtoverlay` rc 0; overlay edits isolated in stubs, WCN overlay node disabled, mainline WCN/battery nodes separate; `check-hulk-dtb.py` CI/pack gate; hardware boot still Q47 |
 
 ---
 
@@ -79,6 +80,94 @@ evidence changes.
 | Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
 | Modem / camera / WiFi / GPU | 17 | **WIP** | The C51's WCN is **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`): live `sprd-marlin3` node uses `sdhci-name = <&sdio1>` with `sprd,sc2355-sdio-wifi` child and live `sdio1` is `sdio_wifi`; `sdio3` is eMMC. The earlier integrated-Marlin/SIPC claim came from the wrong dtbo entry (UIS7863 entry 0) and is retracted. `unisoc_wcn_boot` now includes the stage-2 polled SDIO transport (FBR sysaddr, func1 upload, reset release, CALI/ready), CI-green in run `49798598547`, plus default-off `gnss_readback`, `gnss_upload`/`gnss_start` and `pub_int_en0` AON pre-start mask gates; its DTS node and `sdio1` remain disabled; later commits have no hardware test yet. Vendor SDIO transport and the essential `0xf0f0f0f1 -> 0xf0f0f0f2 -> 0xf0f0f0ff` cali/ready handshake are verified against source and firmware; firmware delay/Q40 role are now resolved. GNSS firmware literal `0xabf4c` ↔ system `0x40aabf4c` confirms the DRAM window mapping, while zero-gap/tail writes (Q32) still need hardware. Camera/modem/ISP unstarted; 5.15 GKI modules cannot load on 7.1. |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
+
+---
+
+## 2026-12-19 — session 35: LK `/dtbo` overlay symbol fix + boot-log reconciliation
+
+**State:** Statically fixed the second LK FDT failure: the stock Hulk
+`/dtbo` overlay could not apply to our DTB because it had no `__symbols__`.
+No device access, no flashing, no release was published.  The existing
+published step-C DTB predates this fix and must not be used as a boot test.
+Kernel/U-Boot hardware behavior remains unverified (Q47).
+
+### Done
+
+- **Root cause (verified):** stock LK applies `work/hulk.dtbo` (94,965 B, 63
+  `__fixups__` labels) after selecting the base DTB.  Our DTB was built
+  without `dtc -@`, had no `/__symbols__`, and libfdt returned
+  `FDT_ERR_NOTFOUND`; LK then hit `FDT_ERR_BADMAGIC`, `/memory nodeoffset =
+  -9`, and jumped to Linux with an invalid tree.  A stock base + the same
+  overlay reproduces `work/board-hulk.dtb` exactly (211,107 B, sha256
+  `3d214e19…`).
+- **DTB fix:** `DTC_FLAGS_ums9230-hulk.dtb := -@`;
+  `overlay/patches/0005-dts-rename-hulk-overlay-target-labels.patch` renames
+  the fork's live `spi3`, `i2c2`, `usb` and `hsphy` labels to `*_main` (and
+  updates the USB `phys` reference); the board DTS uses the renamed labels and
+  provides stub targets for overlay-only nodes.  The stock overlay's WCN node
+  at `/sprd-marlin3` stays `disabled` (it sets `enable-gpios` active-low);
+  the live WCN node is `/sprd-marlin3-mainline` with active-high enable.  The
+  battery node is now `/battery-mainline`, so the overlay cannot replace its
+  charge voltage.  Panel, PMIC FGU/PD/Type-C/FCHG, pinctrl, PWM, USB/PHY and
+  touch/charger overlay targets are isolated in stubs.
+- **Validation:** `dtc -@` builds a 65,821 B DTB with all 63 labels and
+  phandles; `fdtoverlay -i ... -o ... work/hulk.dtbo` returns 0 and produces a
+  143,423 B merged tree.  `scripts/tools/check-hulk-dtb.py` checks a supplied
+  overlay or `scripts/tools/hulk-dtbo-symbols.txt`; CI runs it and
+  `scripts/pack-fork-images.sh` refuses to pack a DTB that fails it.
+- **Comparison:** `docs/DTB-COMPARISON.md` records stock-vs-ours merged
+  `/chosen`, UART1, `/memory`, `/reserved-memory` and ramoops differences.
+  UART1 base address is the same `0x200b0000` (stock reg size `0x100`, ours
+  `0x1000`; stock has `source-base`, ours does not).  Stock `/memory` is
+  nominal 8 GiB; ours is 4 GiB minus 4 KiB (live value).  Reserved-memory
+  overlaps and stock-only/ours-only carveouts are listed node by node.
+- **Boot-log reconciliation:** interval-based counting around each reported
+  DTB size gives 44 `0xc1a0` + 2 `0xc23d` loads, all with the overlay failure,
+  versus 18 stock `0x20f83` loads with none; two `0xc175` loads are
+  unclassified (Q51).  The eight `kernel_crash` minidumps are all
+  5.15.211-GrayRavens-Zenithed-V5-S-KSUN builds (four init panics; four recent
+  `-ns` RCU/`kfree` Oopses), not our Linux 7.1; details in
+  `docs/BOOT-LOG-ANALYSIS.md`.
+- **U-Boot DTB handoff audit:** `uboot/board/unisoc/ums9230-hulk/ums9230-hulk.env`
+  scans SD then eMMC, and `uboot/extlinux/extlinux.conf` has
+  `fdt /boot/sprd/ums9230-hulk.dtb`; the Linux handoff uses that SD DTB, not
+  LK's merged FDT.  U-Boot's own control FDT may still come from LK, so this
+  does not make step B hardware-safe (Q47).
+- **Watchdog config check:** `CONFIG_SPRD_WATCHDOG` is not set by the arm64
+  `defconfig` or `overlay/arch/arm64/configs/ums9230-hulk.fragment`, and no
+  mainline driver was found for the PMIC `sprd,sc2730-wdt` node.  The AP
+  watchdog node in our DTB therefore has no enabled driver; whether the
+  bootloader-enabled watchdog is what resets the phone remains an assumption
+  (Q52), not a proven cause.
+- **Kernel provenance reconciled:** `out/kernel` is
+  `7.1.0-rc1-g4a5b97b821b8-dirty`, built 2026-12-17 18:03 UTC, sha256
+  `22c9d3b1…`; the published WCN package's kernel is the newer
+  2026-12-18 14:41 UTC build, sha256 `f16fdcee…`.  Do not use `out/kernel`
+  for the new package.
+- **Local corrected package (unpublished):**
+  `out/wcn-overlay-symbols-fix/kernel-test-wcn-readback-rmx3830.zip`,
+  sha256 `3398f1b08aec3a755ab9807f6a0d6541c5cf13712be41c609984419dcb935259`;
+  `boot.img` `609a7d52…` (same newer kernel),
+  `vendor_boot.img` `fa3c82a68bddff1c711a4ad46a41e291c681a73ccfe87182d2644c4fcf8c9e4f`;
+  the embedded DTBO is sha256 `0a398eca…` and vendor ramdisk/bootconfig are
+  byte-identical to the old package.
+
+### Static checks run
+
+- `patch -p1` of patch 0005 against the pinned fork DTSI; `cpp` + `dtc -@`;
+  `check-hulk-dtb.py` with both the symbol list and `work/hulk.dtbo`;
+  `fdtoverlay` merge; `fdtget` property comparisons; `git diff --check`.
+
+### Unverified / next
+
+- Hardware boot of the corrected DTB, chainload, SD/eMMC, framebuffer and WCN
+  probes: all still unverified (Q47).  Q7 (whether LK rewrites `/memory`) and
+  Q51 (the two `0xc175` loads) remain open.
+- CI retry is needed when Codeberg is reachable; the branch runs
+  `50362598204`/`50365948580` failed before build with a remote fetch error.
+- Publish a new immutable pre-release tag only on request; leave
+  `c51-test-bundle-20261218` and the rolling `wcn-readback-test` untouched.
+  Tester must not flash the old step-C DTB.
 
 ---
 
@@ -2220,6 +2309,8 @@ nothing is journalled before a panic, even though the script had truncated and r
 | ~~Q48~~ | ~~What caused the 2026-12-17 WCN readback test EL2 abort at PC `0x0` after `vbmeta_a: VERIFICATION_DISABLED`?~~ **EXPLAINED (2026-12-18):** the tester's `vbmeta_a` flag edit triggered a stock-LK AVB NULL function-pointer call (`blr x3`, `x3=0`, EL2 PC 0x0, ESR 0x8600000d; 5 occurrences); device is unlocked and LK logs `Device Status is unlock, skip boot image verify`, so no vbmeta edit is needed. Separate bug: without the vbmeta edit, LK rejected our old vendor_boot DTB because root `sprd,sc-id` was missing (`Property sprd,sc-id is not formatted correctly` / `No matching DTB could be found` / kernel_dtb_parse panic, 34 times). Overlay now carries stock string `ums9230 1000 1000`; CI checks it. | Leave vbmeta untouched; retest failure ladder in `docs/TESTING.md` (Q47 chainload hardware still open) |
 | Q49 | Are the stock C51 touch firmware/test INI files really at `/vendor/firmware/focaltech_ts_fw_ft8057p_ld_hk.bin` and `FT8057P_Latte_*.ini`? | Need read-only pull/list of `/vendor/firmware` from the phone; vendor source confirms the filenames and HK variant, but stock device path is inferred from `request_firmware()` and `firmware_class.path` |
 | Q50 | Where does the vendor stack request/use `bt_configure_rf_hulk.ini`? | Live `/odm/firmware` path and content hash are verified, but no request site was found in the available vendor source; needs vendor/source search or runtime `strace`/log |
+| Q51 | What are the two `0xc175` (49,525 B) DTB loads that show no nearby overlay error in the concatenated log? | Boot-log analysis; log fragments are truncated, so this cannot be classified as a successful boot without a fresh full log |
+| Q52 | Does the watchdog enabled by the bootloader (`wdt was enabled by miscdata`, `dswdt was enabled by miscdata`) reset the phone when Linux boots without `CONFIG_SPRD_WATCHDOG` or a PMIC watchdog driver? | Early-reset diagnosis; `CONFIG_SPRD_WATCHDOG` is unset in defconfig/fragment and no PMIC watchdog driver match was found, but watchdog reset remains an assumption until a valid-DTB boot with earlycon/pstore is captured |
 
 Resolve Q5 (clock rates) and Q8 (reboot cause) with `scripts/collect-device-facts.sh`; Q7
 needs an actual boot of the 7.1 kernel.

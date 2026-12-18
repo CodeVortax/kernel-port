@@ -83,6 +83,10 @@ if command -v fdtget >/dev/null 2>&1; then
 		echo "error: $dtb root sprd,sc-id is '$sc_id', expected 'ums9230 1000 1000'" >&2
 		exit 1
 	fi
+	# LK also applies the stock Hulk /dtbo overlay; refuse a DTB that is
+	# missing overlay symbols or target phandles (FDT_ERR_NOTFOUND).
+	python3 "$script_dir/tools/check-hulk-dtb.py" --dtb "$dtb" \
+		--symbols-file "$script_dir/tools/hulk-dtbo-symbols.txt"
 fi
 
 if ! command -v mkbootimg >/dev/null 2>&1 &&

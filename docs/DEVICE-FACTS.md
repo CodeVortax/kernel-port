@@ -118,6 +118,38 @@ The overlay DTS now carries the exact stock `sprd,sc-id`, `cpuinfo_hardware`,
 CI verifies the built DTB's `sprd,sc-id` with `fdtget` (Q48 explained above;
 Q47 remains the chainload hardware verification).
 
+### LK /dtbo overlay compatibility (verified 2026-12-19)
+
+The stock bootloader applies the stock Hulk `/dtbo` overlay to the board DTB
+before boot.  This was verified locally:
+
+- `stock/vendor_boot/board.dtb` + `work/hulk.dtbo` with `fdtoverlay` produces a
+  211,107-byte tree whose sha256 is
+  `3d214e19eac9fcf6e15f585e4203f43f1fdb4512bd7610fad9e486cf0f34a6f2`,
+  byte-identical to `work/board-hulk.dtb`.
+- `work/hulk.dtbo` is 94,965 B and its `/__fixups__` node has **63 labels**.
+- The stock base DTB has `/__symbols__` and phandles on the overlay targets.
+  Our pre-fix DTB had no `/__symbols__` at all (`fdtget -p ... /__symbols__`
+  failed), so libfdt returned `FDT_ERR_NOTFOUND`.
+- The tester log shows the consequence: `fdt_overlay_apply(): FDT_ERR_NOTFOUND`
+  -> `merge_bootargs ... merge failed` -> `image is not a fdt` ->
+  repeated `fdt_chosen_bootargs_append: FDT_ERR_BADMAGIC` ->
+  `/memory nodeoffset = -9` -> jump to Linux with an invalid tree.  See
+  `docs/BOOT-LOG-ANALYSIS.md` for the per-DTB interval counts.
+- The fixed DTB is built with `dtc -@`, has all 63 labels in `/__symbols__`
+  and a phandle on every target, and `fdtoverlay -i fixed.dtb -o merged.dtb
+  work/hulk.dtbo` returns 0 (143,423-byte merged tree).
+
+The overlay's vendor edits are deliberately isolated from live mainline
+devices: the overlay-only WCN node at `/sprd-marlin3` stays disabled (it would
+set `enable-gpios` active-low), while our real WCN node is
+`/sprd-marlin3-mainline` with active-high enable.  Overlay targets for SPI3,
+I2C2, USB, HS PHY, PMIC FGU/PD/Type-C/FCHG, panel, pinctrl and PWM resolve to
+stub nodes, and our battery is `/battery-mainline` so the stock overlay cannot
+replace its charge voltage.  Full stock-vs-ours merged-tree values are in
+`docs/DTB-COMPARISON.md`.  This is static verification only; Q47 (hardware)
+remains open.
+
 ### Packaging facts (verified 2026-12-11)
 
 - Stock `boot.img`: the 49,789,440 B kernel ends at 49,795,072; a **16 KiB

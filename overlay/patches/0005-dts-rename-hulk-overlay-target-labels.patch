@@ -1,0 +1,45 @@
+--- a/arch/arm64/boot/dts/sprd/ums9230.dtsi	2026-12-19 00:40:02.651861461 +0200
++++ b/arch/arm64/boot/dts/sprd/ums9230.dtsi	2026-12-19 00:40:02.839861461 +0200
+@@ -553,7 +553,7 @@
+ 			status = "disabled";
+ 		};
+ 
+-		i2c2: i2c@200f0000 {
++		i2c2_main: i2c@200f0000 {
+ 			compatible = "sprd,ums9230-i2c", "sprd,sc9860-i2c";
+ 			reg = <0x200f0000 0x1000>;
+ 			interrupts = <GIC_SPI 13 IRQ_TYPE_LEVEL_HIGH>;
+@@ -628,7 +628,7 @@
+ 			status = "disabled";
+ 		};
+ 
+-		spi3: spi@20150000 {
++		spi3_main: spi@20150000 {
+ 			compatible = "sprd,ums9230-spi", "sprd,sc9860-spi";
+ 			reg = <0x20150000 0x1000>;
+ 			interrupts = <GIC_SPI 8 IRQ_TYPE_LEVEL_HIGH>;
+@@ -1472,7 +1472,7 @@
+ 			#size-cells = <1>;
+ 			ranges = <0x0 0x64570000 0x10000>;
+ 
+-			hsphy: phy@0 {
++			hsphy_main: phy@0 {
+ 				compatible = "sprd,ums9230-hsphy";
+ 				reg = <0x0 0x3000>;
+ 				sprd,syscon-aon-apb = <&aon_apb_regs>;
+@@ -1524,13 +1524,13 @@
+ 			reg = <0x64710000 0x10000>;
+ 		};
+ 
+-		usb: usb@64900000 {
++		usb_main: usb@64900000 {
+ 			compatible = "sprd,ums9230-musb", "sprd,musb";
+ 			reg = <0x64900000 0x2000>;
+ 			interrupts = <GIC_SPI 69 IRQ_TYPE_LEVEL_HIGH>;
+ 			interrupt-names = "mc";
+ 			clocks = <&aon_gate CLK_OTG_UTMI_EB>;
+-			phys = <&hsphy>;
++			phys = <&hsphy_main>;
+ 
+ 			status = "disabled";
+ 		};

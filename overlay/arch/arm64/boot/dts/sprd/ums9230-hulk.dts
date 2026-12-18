@@ -50,7 +50,7 @@
 		mmc0 = &sdio3;
 	};
 
-	chosen {
+	chosen: chosen {
 		/* ttyS1 @ 921600n8, as left by the stock bootloader. */
 		stdout-path = "serial1:921600n8";
 		/*
@@ -95,7 +95,7 @@
 		reg = <0x0 0x80000000 0x0 0xfffff000>;
 	};
 
-	reserved-memory {
+	reserved_memory: reserved-memory {
 		/*
 		 * The bootloader's logo buffer, referenced by /chosen/framebuffer.
 		 * Base is lcd_base (0x9caa8000), not the log's splashimage
@@ -136,7 +136,13 @@
 	 * and JEITA properties are deliberately left out until a charger
 	 * driver is ported.
 	 */
-	bat: battery {
+	/*
+	 * Kept at a different node name than the stock overlay's /battery.
+	 * LK merges that overlay node by path, and it would otherwise replace
+	 * constant-charge-voltage-max-microvolt and add vendor-only charger
+	 * properties to the node consumed by the mainline FGU.
+	 */
+	bat: battery-mainline {
 		compatible = "simple-battery";
 		charge-full-design-microamp-hours = <4570000>;
 		charge-term-current-microamp = <120000>;
@@ -358,12 +364,12 @@
 	regulator-always-on;
 };
 
-&hsphy {
+&hsphy_main {
 	phy-supply = <&vddusb33>;
 	status = "okay";
 };
 
-&usb {
+&usb_main {
 	dr_mode = "otg";
 	usb-role-switch;
 	role-switch-default-mode = "peripheral";
@@ -395,7 +401,7 @@
  * the stock multi-compatible node.  Reset is AP GPIO 146 and the interrupt is
  * AP GPIO 144; the stock node also uses SPI mode 3 and 9.6 MHz.
  */
-&spi3 {
+&spi3_main {
 	status = "okay";
 	#address-cells = <1>;
 	#size-cells = <0>;
@@ -428,7 +434,7 @@
  * a 4.45 V ATL cell with a 4.373 V full-batt target; raise the voltage only
  * after the FGU/JEITA path has been validated on this phone.
  */
-&i2c2 {
+&i2c2_main {
 	status = "okay";
 	#address-cells = <1>;
 	#size-cells = <0>;
@@ -620,7 +626,19 @@
 };
 
 / {
-	sprd_marlin3: sprd-marlin3 {
+	/*
+	 * Stock LK /dtbo overlay adds its vendor WCN node at this path.
+	 * Keep that overlay-only node disabled: the overlay marks
+	 * enable-gpios ACTIVE_LOW, while the mainline driver drives the same
+	 * pin high to power the chip.  A separate enabled node below carries
+	 * the mainline properties.
+	 */
+	sprd-marlin3 {
+		status = "disabled";
+	};
+
+	/* Real C51 Marlin3 Lite SDIO WCN node used by the mainline driver. */
+	wcn_marlin3: sprd-marlin3-mainline {
 		compatible = "unisoc,marlin3lite_sdio";
 
 		/*
@@ -655,5 +673,63 @@
 		 */
 		/* WCN readback test: no firmware upload or core start is enabled. */
 		status = "okay";
+	};
+};
+
+/ {
+	/*
+	 * LK applies the stock /dtbo Hulk overlay to this DTB before boot.
+	 * libfdt resolves every label in the overlay's __fixups__ table via
+	 * __symbols__ and requires a phandle on each target node.  Without
+	 * them fdt_overlay_apply() fails with FDT_ERR_NOTFOUND, after which
+	 * LK's FDT operations fail with FDT_ERR_BADMAGIC and it boots an
+	 * invalid tree (no /chosen bootargs, /memory nodeoffset = -9).
+	 *
+	 * These stubs deliberately have no compatible: the overlay can add
+	 * vendor properties and child devices to them without touching the
+	 * mainline controllers above (SPI3 touchscreen, I2C2 charger, USB,
+	 * PHY, PMIC charger/Type-C/FGU, pinctrl, PWM, panel).
+	 */
+	lk-dtbo-symbol-refs = <
+		&ap_gpio &vddwcn &vddwifipa &vddsim2 &aon_clk &ext_32k
+		&aonapb_gate &sdio1 &pwms &pmic_eic &hsphy &pmic_typec
+		&pmic_pd &pmic_adc &uid_start &uid_end &eic_sync &spi3
+		&reserved_memory &chosen &thm_zone &i2c0 &mm_clk &mm_gate
+		&pll1 &ext_26m &vddcamio &vddcama0 &vddcamd0 &vddcammot
+		&csi0 &mm_domain &i2c1 &vddcama1 &vddcamd1 &csi1
+		&vddldo1 &i2c5 &i2c6 &csi2 &vddusb33 &extcon_gpio
+		&usb &sdio0 &sdio3 &i2c2 &i2c3 &i2c4
+		&aon_i2c0 &sprd_headset &pdm_dmic &agdsp_domain
+		&sound_vbc_v4_sprd_codec &vddldo0 &pmic_fgu &panel &dpu
+		&pmic_fchg &ddr_dfs &pin_controller &dmabuf &adi_bus &soc
+	>;
+
+	lk_dtbo_stubs: lk-dtbo-stubs {
+		aonapb_gate: aonapb-gate {};
+		pwms: pwms {};
+		pmic_typec: pmic-typec {};
+		pmic_pd: pmic-pd {};
+		uid_start: uid-start {};
+		uid_end: uid-end {};
+		spi3: spi3 {};
+		thm_zone: thm-zone {};
+		csi0: csi0 {};
+		mm_domain: mm-domain {};
+		csi1: csi1 {};
+		csi2: csi2 {};
+		extcon_gpio: extcon-gpio {};
+		usb: usb {};
+		i2c2: i2c2 {};
+		sprd_headset: sprd-headset {};
+		pdm_dmic: pdm-dmic {};
+		agdsp_domain: agdsp-domain {};
+		sound_vbc_v4_sprd_codec: sound-vbc-v4-sprd-codec {};
+		pmic_fgu: pmic-fgu {};
+		panel: panel {};
+		pmic_fchg: pmic-fchg {};
+		ddr_dfs: ddr-dfs {};
+		pin_controller: pin-controller {};
+		dmabuf: dmabuf {};
+		hsphy: hsphy {};
 	};
 };
