@@ -39,10 +39,13 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F10 | SGM41512 charger image | **WIP** | branch `rmx3830/charger-live-wip` @ `54b2a30`; CI `49534631215` green; package `out/charger-test/kernel-test-charger-rmx3830.zip` 37,892,772 B, sha256 `aa0146ee…`; probe/charge cycle untested |
 | F11 | Combined touch + charger image | **WIP** | branch `rmx3830/full-live-wip` @ `3a36f77`; CI `49537675654` green (8m1s); package `out/full-live-test/kernel-test-full-live-rmx3830.zip` 37,958,057 B, sha256 `8ff48fc3…`; both new probes untested |
 | F12 | Vendor RE: Marlin3 Lite SDIO WCN/GNSS | **WIP** | branch `rmx3830/re-wcn`; topology corrected to **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`, `sdio1`, Hulk dtbo entries 15–19); raw Cortex-M images parsed at bases `0x00100000` (WCN) / `0x00050000` (GNSS); `cortexm_fw.py` has `vectors`/`find`/`layout`/`functions`/`files`/`path`; stage-2 polled SDIO boot transport (FBR sysaddr, 840-byte CMD53, upload, reset, CALI, ready) integrated into `overlay/drivers/misc/unisoc_wcn/` behind default-off gates and CI-green in run `49798598547`; guarded `gnss_readback`, `gnss_upload`/`gnss_start` and new `pub_int_en0` pre-start AON mask gate in place; firmware/RE evidence now confirms Q39 (1 ms CALI delay), Q40 (`0x108d4c` post-CALI platform init), and GNSS CPU-to-system CALI mapping (`0xabf4c` ↔ `0x40aabf4c`); DTS `sdio1`/WCN node still disabled; later local commits not yet CI-built or hardware-tested; cross-device port research in `docs/RESEARCH-VENDOR-BLOBS.md` |
-| F13 | Vendor RE: Mali-G57 GPU | **WIP** | live node `sprd,mali-natt` @ `0x23100000`; vendor Natt maps `GPU_ID_PRODUCT_TNAX` to `Mali-G57`; pinned fork `4a5b97b8` already has disabled `gpu@23100000` (`sprd,ums9230-mali`, `arm,mali-valhall-jm`), binding entry, Panfrost OF match and `GPU_TOP` power domain; overlay still lacks `&gpu` enable, `CONFIG_DRM_PANFROST=y` and `CONFIG_SPRD_PM_DOMAINS=y`; research notes in `docs/RESEARCH-GPU.md`; no hardware probe yet (Q33/Q44); cross-device E5 Panfrost comparison added |
+| F13 | Vendor RE: Mali-G57 GPU | **WIP** | live node `sprd,mali-natt` @ `0x23100000`; vendor Natt maps `GPU_ID_PRODUCT_TNAX` to `Mali-G57`; pinned fork `4a5b97b8` already has disabled `gpu@23100000` (`sprd,ums9230-mali`, `arm,mali-valhall-jm`), binding entry, Panfrost OF match and `GPU_TOP` power domain; overlay now adds `&gpu` enable + Panfrost/PM-domain/devfreq/OPP config (F18); no hardware probe yet (Q33/Q44); research notes in `docs/RESEARCH-GPU.md`; cross-device E5 Panfrost comparison added |
 | F14 | Vendor RE: camera/ISP | **BLOCKED** | generic vendor camera/ISP/CAM source exists in `vendor-dt-modules-5.15/bsp/modules/common/camera`; live sensor slots and CSI/ISP wiring recovered; actual sensor models and vendor camera HAL/modules are not in this workspace, so sensor bring-up cannot start yet |
 | F15 | Vendor RE: modem/SIPC/Trusty | **TODO** | stock DT has `sipc-virt` LTE/pmsys cores, `modem@0/1`, `mailbox@641c0000`, Trusty and 9 MiB `sipc-mem@8e000000`; E5-7.2/MU300 modem ports are references only; no C51 port attempted and no `sipa` DT node found |
 | F16 | Nura/Jolla C2 reference audit | **DONE** | `docs/RESEARCH-NURA.md`: same fork driver set (newer `v7.2-rc6-ums9230-0` tag; Reeder S19 Max Pro S DT is the working T606/UFS reference); Nura config misses only Panfrost/PM-domain/modem/camera/integrated-WCN bits vs our fragment; Jolla C2 U-Boot chainload uses `boot_a` header v4 + `u-boot.bin` + dummy initramfs, while C51 would need its own eMMC board port; Reeder WCN is integrated SIPC, not C51 Marlin3 Lite SDIO; Jolla C2 modified SPL firmware must not be flashed on C51 |
+| F17 | C51 U-Boot chainload port + CI | **WIP** | new non-Reeder `ums9230-hulk` board DTS/defconfig/env/extlinux under `uboot/`; eMMC `sdio3`, SD `sdio0`, 720x1600 r8g8b8 simplefb at `0x9caa8000`, SD-first bootcmd, no UFS/Reeder `prodnv`; 24bpp video patch; draft CI workflow `.github/workflows/build-ums9230-uboot.yml` builds pinned `ums9230-mainline/u-boot` @ `c92e1b85` + overlay and wraps `u-boot.bin` in header-v4 `boot_a.img` with 4 KiB dummy initramfs; local `dtc`/patch/header checks pass, CI/hardware unverified (Q47) |
+| F18 | GPU/PM-domain overlay enablement | **WIP** | `ums9230-hulk.fragment` adds `CONFIG_DRM_PANFROST=y`, `CONFIG_SPRD_PM_DOMAINS=y`, `CONFIG_PM_DEVFREQ=y`, `CONFIG_PM_OPP=y`; Hulk DTS enables `&gpu { mali-supply = <&vddgpu>; status = "okay"; };` with no invented OPP table; no hardware probe yet (Q33/Q44) |
+| F19 | Firmware/blob manifest + extractor | **DONE** | `firmware/manifest.json` records WCN/GNSS/Hulk INI live pulls, FT8057P-S HK/LT firmware + test INIs, and 8 vendor 5.15 `.ko` inventory entries with sizes/sha256/verified-vs-assumed paths; `scripts/extract-firmware.py` verifies size+sha256, writes `/lib/firmware` and deterministic newc+gzip initramfs, skips non-installable vendor modules; `docs/FIRMWARE-MANIFEST.md`; no blobs committed |
 
 ---
 
@@ -76,6 +79,110 @@ evidence changes.
 | Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
 | Modem / camera / WiFi / GPU | 17 | **WIP** | The C51's WCN is **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`): live `sprd-marlin3` node uses `sdhci-name = <&sdio1>` with `sprd,sc2355-sdio-wifi` child and live `sdio1` is `sdio_wifi`; `sdio3` is eMMC. The earlier integrated-Marlin/SIPC claim came from the wrong dtbo entry (UIS7863 entry 0) and is retracted. `unisoc_wcn_boot` now includes the stage-2 polled SDIO transport (FBR sysaddr, func1 upload, reset release, CALI/ready), CI-green in run `49798598547`, plus default-off `gnss_readback`, `gnss_upload`/`gnss_start` and `pub_int_en0` AON pre-start mask gates; its DTS node and `sdio1` remain disabled; later commits have no hardware test yet. Vendor SDIO transport and the essential `0xf0f0f0f1 -> 0xf0f0f0f2 -> 0xf0f0f0ff` cali/ready handshake are verified against source and firmware; firmware delay/Q40 role are now resolved. GNSS firmware literal `0xabf4c` ↔ system `0x40aabf4c` confirms the DRAM window mapping, while zero-gap/tail writes (Q32) still need hardware. Camera/modem/ISP unstarted; 5.15 GKI modules cannot load on 7.1. |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
+
+---
+
+## 2026-12-18 — session 32: C51 U-Boot port, GPU enablement, firmware manifest + testing docs
+
+**State:** Implemented deliverables A–E in the overlay repo. Nothing was
+flashed and no device command was run. U-Boot/GPU hardware behavior remains
+unverified; static checks and local script runs pass.
+
+### Done
+
+- **U-Boot C51 port (`uboot/`)** — new non-Reeder files:
+  - `uboot/arch/arm/dts/ums9230-hulk.dts`: includes `ums9230.dtsi` only (no
+    `sc2730.dtsi`, avoiding Reeder's `bat` reference), eMMC `sdio3` 8-bit
+    non-removable HS, SD `sdio0` 4-bit `broken-cd`, UART1 `serial1:921600n8`,
+    memory `<0x0 0x80000000 0x0 0xfffff000>`, aliases `mmc0=sdio3`,
+    `mmc1=sdio0`, `mmc2=sdio1`, simplefb at `0x9caa8000` 720x1600 stride 2160
+    `r8g8b8`.  Local `cpp` + `dtc` compile passes (no phandle errors); checked
+    with `fdtget`.
+  - `uboot/configs/ums9230-hulk_defconfig`: Reeder UMS9230 base settings plus
+    `CONFIG_TARGET_UMS9230=y`, `BOOTSTD_DEFAULTS`, `CONFIG_VIDEO_BPP24=y`,
+    `VIDEO_LOGO=n`, `OF_BOARD_SETUP=n`; UFS/SCSI/Reeder prodnv path removed;
+    64 MiB `SYS_BOOTM_LEN`.
+  - `uboot/board/unisoc/ums9230-hulk/Makefile` (no board C code) and
+    `ums9230-hulk.env`: `preboot=sspi 0 00`, SD-first
+    `bootcmd=bootflow scan -lb mmc1; bootflow scan -lb mmc0`, dual
+    `serial,vidconsole` stdout/stderr, Reeder address layout.
+  - `uboot/patches/0001-video-add-24bpp-framebuffer-support.patch`: adds
+    `VIDEO_BPP24` enum/Kconfig, 24bpp `VNBYTES`/`VNBITS`, 3-byte console and
+    video-uclass paths, simplefb `r8g8b8` parsing, fdt_simplefb 24bpp.
+  - `uboot/extlinux/extlinux.conf`: sample bootflow config with
+    `/boot/Image`, `/boot/sprd/ums9230-hulk.dtb`, optional initrd, current C51
+    test cmdline.
+- **U-Boot build/CI scripts** — `scripts/prepare-uboot-tree.sh` applies the
+  overlay and patch to a pinned fork checkout; `scripts/build-uboot-chainload.sh`
+  creates a 4 KiB zero dummy initramfs and invokes
+  `scripts/tools/mkbootimg.py --header_version 4 --pagesize 4096` to produce
+  `boot_a.img`; `scripts/verify-uboot-chainload.py` checks magic, header
+  version 4, 1584-byte header, kernel payload, 4096-byte zero dummy initramfs
+  and exact image size.  Tested locally with a fake U-Boot payload (header
+  and payload checks pass).
+- **U-Boot CI** — `.github/workflows/build-ums9230-uboot.yml` fetches
+  `https://codeberg.org/ums9230-mainline/u-boot` at
+  `c92e1b8524374036dfae542c15391ef84e791cbd`, verifies config/control-DT
+  properties, builds with `ARCH=arm CROSS_COMPILE=aarch64-linux-gnu-`,
+  packages `u-boot.bin`/`u-boot.dtb`/`boot_a.img`/`dummy-initramfs`/
+  `extlinux.conf`/checksums/build log.  YAML parsed locally; **CI not yet run**.
+- **Linux GPU/PM-domain enablement** — fragment now has
+  `CONFIG_DRM_PANFROST=y`, `CONFIG_SPRD_PM_DOMAINS=y`,
+  `CONFIG_PM_DEVFREQ=y`, `CONFIG_PM_OPP=y`; `ums9230-hulk.dts` enables `&gpu`
+  with `mali-supply = <&vddgpu>; status = "okay";` and no invented OPP table.
+  Integrated WCN node remains disabled; external Marlin3 Lite SDIO node stays
+  enabled for the readback-test branch.
+- **Firmware manifest + extractor** — `firmware/manifest.json` (schema 1) lists
+  8 installable files (WCN/GNSS firmware, Hulk INIs, FT8057P HK/LT firmware,
+  two test INIs) with verified live-pull/vendor-source paths, sizes, sha256,
+  and 8 non-installable 5.15 vendor `.ko` inventory entries (including
+  `focaltech_touch-modules.ko` from vendor_boot ramdisk).  Local extractor run
+  installed all 8 files, produced `out/firmware-initramfs.cpio.gz`, and skipped
+  vendor modules; `--list`, `cpio -it` and `gzip -dc` checks pass.
+  `docs/FIRMWARE-MANIFEST.md` documents the inventory, assumptions and GNSS
+  one-shot `request_firmware()` trap.  Stock `/vendor/firmware` path for the
+  touch files remains an assumption (Q49); `bt_configure_rf_hulk.ini` request
+  site is unknown (Q50).
+- **Testing docs** — `docs/TESTING.md` gives exact chainload/artifact steps,
+  active-slot note (live C51 is `_b`; flash `boot_b` or matching slot), SD-card
+  extlinux payload layout, diagnostic U-Boot commands, evidence to report,
+  recovery via stock boot image, and a prominent EL2 caveat: the 2026-12-17
+  `vbmeta_a: VERIFICATION_DISABLED` → EL2 PC `0x0` abort happened before Linux
+  and this chainload still goes through the stock bootloader, so it does not
+  claim to fix Q48.
+- **Published standalone U-Boot repo** — created
+  <https://github.com/CodeVortax/uboot-rmx3830>, pushed `main` at `59becd2`
+  (`arm: ums9230-hulk: add Realme C51 U-Boot chainload port`) with the overlay
+  files, scripts, README and its own build workflow; the push triggered CI run
+  `50316054321` (in progress at write time; result not yet recorded here).
+  The new repo is mirrored from `uboot/` here; no blobs or kernel sources were
+  added to it.
+- **Device facts** — `docs/DEVICE-FACTS.md` updated with FT8057P-S HK selection
+  evidence, live WCN/GNSS/INI hashes, empty vendor_boot `/odm/firmware`, vendor
+  `focaltech_touch-modules.ko` hash, and GPU overlay status.
+
+### Static checks run
+
+- `python3 -m json.tool firmware/manifest.json`, extractor `--list` and full
+  extraction + `cpio -it` on generated gzip initramfs.
+- U-Boot hulk DTS preprocessed with `cpp` and compiled with `dtc`; `fdtget`
+  verified `stdout-path`, framebuffer format/size/reg, aliases, memory,
+  SPI-ADI compatible.
+- `scripts/prepare-uboot-tree.sh` tested against a temp git repo with pinned
+  U-Boot base files (patch apply-check passes; only new C51 files plus six
+  video files changed); `scripts/build-uboot-chainload.sh` +
+  `scripts/verify-uboot-chainload.py` tested with a fake payload; workflow YAML
+  loaded with PyYAML.
+
+### WIP / next
+
+- CI has not built the U-Boot workflow yet; push/run it and download
+  `ums9230-hulk-uboot-chainload-<sha>`.
+- User flash/test: U-Boot chainload on C51, SD/eMMC detection, framebuffer
+  24bpp console, extlinux boot; report full bootloader/U-Boot log.
+- Q48 EL2 abort remains unresolved; do not claim chainload bypasses it.
+- GPU/Panfrost and firmware/WCN runtime remain hardware-unverified
+  (Q33/Q44/Q35–Q45/Q47).  Q49/Q50 added for touch stock path and BT INI site.
 
 ---
 
@@ -1918,8 +2025,10 @@ nothing is journalled before a panic, even though the script had truncated and r
 | Q44 | Does the C51 GPU probe with the fork's `sprd,ums9230-mali` node once the overlay enables `&gpu`, `CONFIG_DRM_PANFROST=y` and `CONFIG_SPRD_PM_DOMAINS=y`? Does T612 need an explicit GPU OPP table or coherency setup? | F13 GPU bring-up; test branch package + dmesg/GPU_ID (also Q33); cross-device E5 Panfrost comparison is in `docs/RESEARCH-GPU.md` and its glue is not directly reusable |
 | Q45 | How much of the E5-7.2 WCN stack can be ported to C51 without losing Qogirl6-specific vendor paths, and does the full stack (PUB_INT thread, GNSS power-domain close, calibration writeback, mem_pd/slp_mgr) replace the remaining stage-2 gaps? | F12 WCN bring-up; E5-7.2 is a working cross-device reference, but the WCN core differs and C51 hardware tests are still required |
 | Q46 | Can C51's SIPC modem/Trusty stack use the E5-7.2/MU300 modem ports, and does C51 use SIPA? | F15 modem bring-up; C51 stock DT has SIPC LTE/pmsys, `modem@0/1`, mailbox and Trusty, but no SIPA node was found and no C51 port exists yet |
-| Q47 | Does the C51 stock bootloader chainload a U-Boot `boot_a` v4 image, and can a C51 U-Boot port read the eMMC (`sdio3`) / SD card? | Needs a C51 board DTS/defconfig for the Nura U-Boot fork (UMS9230 clocks/SDHCI, own env/bootcmd, framebuffer at `0x9caa8000`); Reeder board is T606/UFS and its env reads UFS `prodvn`, so not directly reusable; not started |
-| Q48 | What caused the 2026-12-17 WCN readback test EL2 abort at PC `0x0` after `vbmeta_a: VERIFICATION_DISABLED` — the tester's vbmeta edit, boot.img cmdline/header handling, or vendor_boot DTBO? | Pending full bootloader log, exact fastboot/vbmeta commands, and pstore from the first bootloop; our boot/vendor_boot headers and DTBO container match stock format, but our cmdlines are longer than stock and vbmeta was hand-modified; not a WCN/SDIO failure |
+| Q47 | Does the C51 stock bootloader chainload a U-Boot `boot_a` v4 image, and can the C51 U-Boot port read the eMMC (`sdio3`) / SD card? | C51 port now implemented under `uboot/` (non-Reeder `ums9230-hulk` DTS/defconfig/env, 24bpp patch, build scripts and draft CI workflow) and validated statically; chainload image builder + verifier tested locally, but CI build and hardware boot/SD/eMMC/framebuffer/readback are still pending tester report |
+| Q48 | What caused the 2026-12-17 WCN readback test EL2 abort at PC `0x0` after `vbmeta_a: VERIFICATION_DISABLED` — the tester's vbmeta edit, boot.img cmdline/header handling, or vendor_boot DTBO? | Pending full bootloader log, exact fastboot/vbmeta commands, and pstore from the first bootloop; our boot/vendor_boot headers and DTBO container match stock format, but our cmdlines are longer than stock and vbmeta was hand-modified; not a WCN/SDIO failure. Chainload still goes through the stock bootloader and is not claimed to fix this |
+| Q49 | Are the stock C51 touch firmware/test INI files really at `/vendor/firmware/focaltech_ts_fw_ft8057p_ld_hk.bin` and `FT8057P_Latte_*.ini`? | Need read-only pull/list of `/vendor/firmware` from the phone; vendor source confirms the filenames and HK variant, but stock device path is inferred from `request_firmware()` and `firmware_class.path` |
+| Q50 | Where does the vendor stack request/use `bt_configure_rf_hulk.ini`? | Live `/odm/firmware` path and content hash are verified, but no request site was found in the available vendor source; needs vendor/source search or runtime `strace`/log |
 
 Resolve Q5 (clock rates) and Q8 (reboot cause) with `scripts/collect-device-facts.sh`; Q7
 needs an actual boot of the 7.1 kernel.

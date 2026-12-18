@@ -359,6 +359,21 @@ focaltech,max-touch-number = <10>;
 no mainline FTS driver, so the vendor source is being ported on
 `rmx3830/touch-live-wip` (see below).
 
+**Vendor touch firmware selection (verified in vendor source, 2026-12-18).**
+The stock `lcd_name` `lcd_ft8057p_s_ld_mipi_hd` matches `LCD_NAME_HK` in
+`vendor-dt-modules-5.15/bsp/modules/kernel5.15/touchscreen/odm/focaltech_touch/focaltech_core.h`;
+`focaltech_flash_spi.c` therefore selects `FTS_FW_NAME_PREX_WITH_REQUEST_HK` =
+`focaltech_ts_fw_ft8057p_ld_hk` and builds the `request_firmware()` name
+`focaltech_ts_fw_ft8057p_ld_hk.bin`.  That vendor-tree file is 258,048 B
+(sha256 `33c7ca97432a5d62fc4237bf79e818cfffa8be312238cb87892ea6f230ef3dcd`).
+The sibling `focaltech_ts_fw_ft8057p_ld.bin` (258,048 B, sha256
+`21e0298d89c948d3d9d044225b304e75d461dcb5c6ae5bf6c317e6a311fd3ca5`) is the
+LT-panel variant (`LCD_NAME_LT`).  The two test configs
+`FT8057P_Latte_ScreenOn_Test.ini` and `FT8057P_Latte_ScreenOff_Test.ini`
+(5172 B each) are also in that vendor directory.  The stock device's
+`/vendor/firmware/` path for these files is inferred from `request_firmware()`
+and has not been pulled; see Q49 in `PROGRESS.md`.
+
 ### SoC and memory
 
 - CPUs: **8 cores, 2 clusters** — 6× `0xd05` (Cortex-A55) + 2× `0xd0a` (Cortex-A75),
@@ -708,12 +723,22 @@ control charging.
     `sdio1` and the `sprd-marlin3` node disabled until the SDIO boot/upload
     transport exists and is reviewed.
 - **Live blobs pulled read-only.** From the rooted C51: `/odm/firmware/wcnmodem.bin`
-  is 947,120 B (`0xe73b0`) and `/odm/firmware/gnssmodem.bin` is 595,970 B
-  (`0x91802`); Hulk INI files are `wifi_board_config_hulk.ini` and
-  `bt_configure_rf_hulk.ini`.  `/vendor/lib/modules` has unstripped
-  `unisoc_wcn_bsp.ko`, `sprd_wlan_combo.ko`, `sprdbt_tty.ko`, `sprd_fm.ko` and
-  `unisoc_gnss_{common_ctl_all,dbg,pmnotify_ctl}.ko`; local copies live in
-  ignored `work/re/wcn/`.
+  is 947,120 B (`0xe73b0`, sha256
+  `cd5d7a50568c1e74f7ccc5bf12f5cecdee811cedf7caef384d729f6a84de102a`) and
+  `/odm/firmware/gnssmodem.bin` is 595,970 B (`0x91802`, sha256
+  `83b1b72834ad1f609cb7c745af4182204a229297ffa429760e2daa7bc581dbac`); Hulk INI
+  files are `/odm/firmware/wifi_board_config_hulk.ini` (7,154 B, sha256
+  `9ad75c4154f7fc3547f37f3f12f4c4e8da0f2d91505df5ecdb4a11e9be2e8545`) and
+  `/odm/firmware/bt_configure_rf_hulk.ini` (3,115 B, sha256
+  `b2bfbcf4e3b193baf7794724a27042035b6d63a4dd26a796824d94f60c34c3b6`).
+  `/vendor/lib/modules` has unstripped `unisoc_wcn_bsp.ko` (1,311,272 B),
+  `sprd_wlan_combo.ko` (2,237,080 B), `sprdbt_tty.ko` (161,424 B),
+  `sprd_fm.ko` (217,944 B) and `unisoc_gnss_{common_ctl_all,dbg,pmnotify_ctl}.ko`;
+  local copies live in ignored `work/re/wcn/`.  The stock vendor_boot ramdisk
+  contains an **empty** `/odm/firmware` directory (no WCN/GNSS firmware there),
+  and its `/lib/modules/focaltech_touch-modules.ko` is 424,496 B (sha256
+  `3ee340c6fa7a2f988f9efa06db37fc138d018f00781739c5a9ba35dbead6158f`).  The
+  complete manifest with hashes is in `firmware/manifest.json`.
 - **Raw Cortex-M images, not wrapped.** `scripts/re/cortexm_fw.py info` shows
   both firmware files begin with a Cortex-M vector table (little-endian, Thumb
   pointers) and no ELF/secure-image magic.  WCN link base `0x00100000` (initial
@@ -951,11 +976,12 @@ control charging.
   `drivers/gpu/drm/panfrost/panfrost_drv.c` matches both `arm,mali-valhall-jm`
   and `sprd,ums9230-mali` (`default_pm_rt_data`).  The SoC power-domain data
   is in `drivers/pmdomain/sprd/ums9230-pm-domains.h` (`SPRD_PM_DOMAINS`).
-- **Overlay gap.** `overlay/arch/arm64/boot/dts/sprd/ums9230-hulk.dts` does not
-  enable `&gpu`, and `ums9230-hulk.fragment` sets neither `CONFIG_DRM_PANFROST`
-  nor `CONFIG_SPRD_PM_DOMAINS`.  The fork `defconfig` has
-  `CONFIG_DRM_PANFROST=m`; the CI builds `Image` + `dtbs` only, so the C51
-  fragment needs `=y` for a built-in Panfrost.
+- **Overlay status (updated 2026-12-18).** `overlay/arch/arm64/configs/ums9230-hulk.fragment`
+  now sets `CONFIG_DRM_PANFROST=y`, `CONFIG_SPRD_PM_DOMAINS=y`,
+  `CONFIG_PM_DEVFREQ=y` and `CONFIG_PM_OPP=y`; the Hulk board DTS enables
+  `&gpu` with `mali-supply = <&vddgpu>;` and no invented OPP table.  This is
+  build-config/DTS work only; GPU probe, runtime product ID and OPP/coherency
+  behavior remain unverified (Q33/Q44).
 - **Same-SoC upstream reference.** The public `ums9230-mainline/linux` fork
   (branch `ums9230`) uses the same GPU node; its Reeder S19 Max Pro S board
   enables it with `mali-supply = <&vddgpu>; status = "okay";`.  The binding

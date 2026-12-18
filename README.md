@@ -22,6 +22,8 @@ packed and header-verified but nothing has been booted on the phone yet.
 | Path | What it is | Remote |
 |---|---|---|
 | `overlay/` | C51 board DTS + config fragment, copied onto the fork by CI | this repo (`kernel-port`) |
+| `uboot/` | C51 U-Boot board DTS/defconfig/env, 24bpp video patch and extlinux sample | mirrored in `CodeVortax/uboot-rmx3830` |
+| `firmware/` | Firmware/vendor-blob manifest metadata (no blobs) + extractor | this repo (`kernel-port`) |
 | `fork-base-src/` | pinned sparse/blobless clone of `ums9230-mainline/linux` (not a worktree) | Codeberg upstream |
 | `vendor-kernel-5.15/` | Realme/Unisoc 5.15.178 kernel source (GKI tree, `android13-5.15.123_r00` base) | `origin` = **your fork**, `realme` = upstream Realme |
 | `vendor-dt-modules-5.15/` | Realme modules + devicetree/BSP repo (`bsp/`, `vendor/oplus/`) | `origin` = **your fork**, `realme` = upstream Realme |
@@ -30,6 +32,7 @@ packed and header-verified but nothing has been booted on the phone yet.
 GitHub repos under the account you selected, **CodeVortax**:
 
 - https://github.com/CodeVortax/kernel-port (this repo; active branch `rmx3830/overlay`)
+- https://github.com/CodeVortax/uboot-rmx3830 (C51 U-Boot chainload overlay + CI, pinned on `ums9230-mainline/u-boot` @ `c92e1b85`)
 - https://github.com/CodeVortax/android_kernel_realme_ums9230 (fork, default branch `realme/ums9230_v_15.0`)
 - https://github.com/CodeVortax/android_kernel_modules_and_devicetree_realme_ums9230 (fork, same branch)
 - https://github.com/CodeVortax/linux (fork of `gregkh/linux`, carries `linux-7.1.y`)
@@ -91,6 +94,10 @@ git sparse-checkout disable
 - `docs/PORTING-PLAN.md` — the actual plan, milestones and packaging recipe
 - `docs/RESEARCH-GPU.md` / `docs/RESEARCH-VENDOR-BLOBS.md` — cross-device GPU,
   WCN/GNSS/BT and modem port research (not C51 hardware verification)
+- `docs/TESTING.md` — C51 U-Boot chainload/flash test, slot handling, evidence
+  to collect, recovery path and EL2 caveat
+- `docs/FIRMWARE-MANIFEST.md` — firmware/vendor-module inventory, verified vs
+  assumed paths, and extractor/initramfs usage
 - `scripts/` — upstream sync/build helpers plus the image packer
   (`pack-fork-images.sh`; host or Termux with `scripts/tools/mkbootimg.py`),
   the stock-compatible DTBO wrapper (`mkdtbo.py`) and the local/public-API
