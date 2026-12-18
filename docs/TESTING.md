@@ -5,6 +5,25 @@ The U-Boot chainload image, Linux DTB and test packages have been built and
 statically/CI-verified. The tester performs every flash; this repository never
 writes to the phone.
 
+## Tester bundle (single download)
+
+Release: **[c51-test-bundle-20261218](https://github.com/CodeVortax/kernel-port/releases/tag/c51-test-bundle-20261218)**
+(pre-release, new immutable tag; the tester starts with `START-HERE.md`):
+
+| asset | contents / source | sha256 |
+|---|---|---|
+| `START-HERE.md` | one-page order `backup -> B -> report -> restore -> C -> report -> restore`, active-slot backup/restore commands, vbmeta rule, data request checklist | `0c7e443ab18a18a50f477da1e03495917ae8da61a9f11efd0d7c58541faa0c7b` |
+| `step-B-chainload-boot.zip` | `boot_a.img` + `u-boot.bin` from `CodeVortax/uboot-rmx3830` CI run `50316054321` (commit `59becd2`; only later commit `254f049` is README-only) + derived `extlinux.conf` (no `initrd` line) + README | `67623bd44edc9e669cdaa4440ef14ac6ef68f31c4d8c244531eb7a43687c78bb` |
+| `step-C-kernel-test.zip` | exact current WCN-readback package `kernel-test-wcn-readback-rmx3830.zip` (`boot.img` `609a7d52…`, `vendor_boot.img` `e8d0f53e…` with the fixed DTB) | `31a6afa34b07f4b2656a84927c55814e77f7fa1c102a8edf32917c529284050e` |
+| `sd-card-payload.zip` | `/boot/Image` (CI run `50316240094`, `f16fdcee…`), `/boot/sprd/ums9230-hulk.dtb` (fixed DTB, `ed0fe297…`), `/boot/extlinux/extlinux.conf` (no initrd), README | `a82be1fd3008602ef8f96f4ec497c1a2680160320e49cd3240cd6b2e6e801daa` |
+| `SHA256SUMS` | checksums of the four assets above | — |
+
+The bundle adds **no** additional stock partition dumps, standalone firmware
+blobs, or Reeder/Jolla SPL files; step C is the explicitly requested current
+WCN package (its `vendor_boot.img` carries the stock vendor ramdisk + fixed
+DTBO). Every U-Boot/kernel hardware claim below remains unverified (Q47). The
+paste-ready 6-line tester message is in `docs/TESTER-MESSAGE.md`.
+
 ## STOP: DO NOT modify, flash or disable vbmeta
 
 > **Never run `fastboot --disable-verity`, `fastboot --disable-verification`,
@@ -186,32 +205,48 @@ and the C51 unlocked/AVB-disabled state.]
 
 ### Backups (do this once, before the first flash)
 
-The known-good stock images are in the phone's stock dump at
-`/storage/emulated/0/Compressed/stock/` (`boot.img`, `vendor_boot.img`). Also
-make a backup of the **currently installed active boot slot** and current
-vendor_boot while stock Android is running and rooted:
+The exact copy/paste version for the tester is `START-HERE.md` in release
+`c51-test-bundle-20261218`. The known-good stock images are also in the phone's
+stock dump at `/storage/emulated/0/Compressed/stock/` (`boot.img`,
+`vendor_boot.img`). The active-slot backup must be **read-only and only the
+three required partitions**; never dump the whole device and never write vbmeta.
 
 ```sh
-adb shell su -c 'ls -l /dev/block/by-name | grep -E "boot|vendor_boot|vbmeta"'
+# 1) In fastboot, note the ACTIVE slot:
+fastboot getvar current-slot
+
+# 2) In rooted stock Android, list the exact names before copying:
 adb shell su -c 'mkdir -p /sdcard/c51-backup'
-# Verify current-slot first, then back up the active boot slot:
+adb shell su -c 'ls -l /dev/block/by-name | grep -E "boot|vendor_boot|vbmeta"'
+
+# 3) Copy the ACTIVE slot only (use the exact names printed by ls;
+#    boot_a/boot_b are verified, vendor_boot suffix is unverified, and LK
+#    prints vbmeta_a/vbmeta_b; by-name also shows avbmeta_rs_a/b):
+# if current-slot is a:
 adb shell su -c 'dd if=/dev/block/by-name/boot_a of=/sdcard/c51-backup/boot_a.img'
-adb shell su -c 'dd if=/dev/block/by-name/boot_b of=/sdcard/c51-backup/boot_b.img'
-# Use the exact vendor_boot name printed by the first command:
 adb shell su -c 'dd if=/dev/block/by-name/vendor_boot of=/sdcard/c51-backup/vendor_boot.img'
-adb pull /sdcard/c51-backup /path/to/c51-backup
-sha256sum /path/to/c51-backup/*.img
+adb shell su -c 'dd if=/dev/block/by-name/vbmeta_a of=/sdcard/c51-backup/vbmeta_a.img'
+# if current-slot is b: use boot_b / vbmeta_b instead (vendor_boot same exact name)
+
+adb pull /sdcard/c51-backup ./c51-backup
+ls -lh c51-backup
+sha256sum c51-backup/*
 ```
 
-The `boot_a`/`boot_b` paths are verified in by-name; the vendor_boot path is
-the prior generic test name and must be confirmed from the first command. Keep
-the backup off the phone. If Android does not boot, use the stock dump images
-from `/storage/emulated/0/Compressed/stock/` and copy them to the host running
+The `boot_a`/`boot_b` paths are verified in by-name; the `vendor_boot` path is
+confirmed from the first command (`vendor_boot` or a slot-suffixed entry). The
+`vbmeta_a`/`vbmeta_b` backup is read-only; if `ls` shows no such partition, stop
+and report instead of guessing. Keep the backup off the phone. The exact restore
+commands are in the failure-ladder restore blocks below (normal restore flashes
+**only boot** after B and **boot + vendor_boot** after C; vbmeta remains
+untouched). If Android does not boot, use the pulled backups or the stock dump
+images from `/storage/emulated/0/Compressed/stock/` copied to the host running
 fastboot; verify they are non-empty before flashing.
 
 ## Failure ladder
 
-Do these in order. **After every step, send us the full bootloader log** from
+`START-HERE.md` in release `c51-test-bundle-20261218` is the tester's one-page
+version of this ladder. Do these in order. **After every step, send us the full bootloader log** from
 the bootloader banner through handoff (include every LK line mentioning
 `boot_a`/`boot_b`, `fix dtb`, `sprd,sc-id`, `matching DTB`, `vbmeta`, and any
 abort/panic), plus the exact fastboot command/output, active-slot value, and
@@ -254,17 +289,20 @@ Linux/DTS entirely stock. Only the active `boot` slot is written.
 Precondition: step A baseline passed and vendor_boot is stock (if unsure, flash
 stock vendor_boot with the step A command before flashing boot).
 
-Prepare the SD card payload first (see "SD card boot payload" below), then:
+Prepare the SD card payload first from the new release asset
+`sd-card-payload.zip` (see "SD card boot payload" below), then unzip
+`step-B-chainload-boot.zip` and flash:
 
 ```sh
 fastboot getvar current-slot
 
 # current-slot: a
-fastboot flash boot_a /path/to/uboot-chainload/boot_a.img
+fastboot flash boot_a step-B/boot_a.img
 # current-slot: b
-fastboot flash boot_b /path/to/uboot-chainload/boot_a.img
+fastboot flash boot_b step-B/boot_a.img
 
-# DO NOT flash vendor_boot in this step. DO NOT touch vbmeta.
+# DO NOT flash vendor_boot in this step. DO NOT flash u-boot.bin raw.
+# DO NOT touch vbmeta.
 fastboot reboot
 ```
 
@@ -296,12 +334,17 @@ No vendor_boot or vbmeta change was made in this step.
 
 Purpose: test the Linux kernel/DTS after the root `sprd,sc-id` fix.
 
-Precondition: use the rebuilt test package (`boot.img` + `vendor_boot.img`)
-from the rolling release/branch build that includes the DTB fix. Confirm the
-packed DTB has `sprd,sc-id = "ums9230 1000 1000"` (the package build runs
-`fdtget`; the CI build step also checks it).
+Precondition: use `step-C-kernel-test.zip` from release
+`c51-test-bundle-20261218` (exact copy of the rebuilt WCN-readback package
+`kernel-test-wcn-readback-rmx3830.zip`, `boot.img` + `vendor_boot.img` with the
+fixed DTB). Confirm the packed DTB has
+`sprd,sc-id = "ums9230 1000 1000"` (the package build runs `fdtget`; the CI
+build step also checks it).
 
 ```sh
+unzip step-C-kernel-test.zip -d step-C
+cd step-C
+sha256sum -c SHA256SUMS.txt
 fastboot getvar current-slot
 
 # current-slot: a
@@ -341,41 +384,40 @@ the bootloader and do not wipe data.
 Because U-Boot tries `mmc1` (SD card) before `mmc0` (eMMC), an SD card keeps
 the chainload test off the eMMC boot partitions until U-Boot is proven.
 
-Use a blank/made-for-test SD card (all data on it will be destroyed). Format
-partition 1 as FAT32 or ext4, mount it, and create this layout:
+Release `c51-test-bundle-20261218` provides a ready-made
+`sd-card-payload.zip` whose root contains:
 
 ```text
-/boot/Image                       <- Linux arm64 Image from the kernel CI artifact
-/boot/sprd/ums9230-hulk.dtb       <- Linux DTB from the kernel CI artifact
-/boot/initramfs.cpio.gz           <- optional real initramfs (see note below)
-/boot/extlinux/extlinux.conf      <- from the U-Boot CI artifact
+boot/Image                       Linux arm64 Image (CI run 50316240094, sha256 f16fdcee…)
+boot/sprd/ums9230-hulk.dtb       fixed Linux DTB (sha256 ed0fe297…)
+boot/extlinux/extlinux.conf      derived from the U-Boot CI artifact, no initrd line
+README.md                        layout and source notes
 ```
 
-Example on a Linux host or Termux with the needed tools (replace `/dev/sdX1`
-with your SD card partition 1):
+Unzip it directly onto the root of the SD card's first partition (FAT32 or
+ext4). The tester bundle includes **no initramfs**; `extlinux.conf` therefore
+omits the `initrd` line, and Linux may stop/panic after early boot. That still
+verifies the U-Boot SD/extlinux/Linux handoff. Use a blank/made-for-test SD
+card (formatting destroys all data on it). Example on a Linux host (replace
+`/dev/sdX1` with your card's first partition):
 
 ```sh
 sudo mkfs.ext4 -L c51boot /dev/sdX1
 sudo mount /dev/sdX1 /mnt/c51boot
-sudo mkdir -p /mnt/c51boot/boot/sprd /mnt/c51boot/boot/extlinux
-sudo cp Image /mnt/c51boot/boot/Image
-sudo cp ums9230-hulk.dtb /mnt/c51boot/boot/sprd/ums9230-hulk.dtb
-sudo cp extlinux.conf /mnt/c51boot/boot/extlinux/extlinux.conf
-# optional, if you have the real Linux initramfs:
-# sudo cp initramfs.cpio.gz /mnt/c51boot/boot/initramfs.cpio.gz
+unzip -q sd-card-payload.zip -d /mnt/c51boot
 sync
 sudo umount /mnt/c51boot
 ```
 
 Notes:
 
-- `Image` and `ums9230-hulk.dtb` come from the `ums9230-hulk (fork overlay)`
-  Linux workflow artifact; the workflow does not currently combine them with
-  this U-Boot artifact.
-- `extlinux.conf` has an `initrd /boot/initramfs.cpio.gz` line. If you do not
-  have a real initramfs at that path, remove/comment the `initrd` line before
-  booting; otherwise the extlinux bootmeth may fail to load it. [Assumption:
-  bootmeth refuses a missing initrd; safe to remove the line.]
+- `Image` is the CI-built WCN-readback `Image` and `ums9230-hulk.dtb` is the
+  locally built fixed DTB; both hashes are listed in the bundle's
+  `sd-card-payload.zip` README.
+- The raw U-Boot artifact `extlinux.conf` had an
+  `initrd /boot/initramfs.cpio.gz` line. The bundle's copy removes that line
+  because no initramfs is included. [Assumption: bootmeth would fail on a
+  missing initrd; removing the line lets U-Boot attempt the kernel boot.]
 - The sample `append` line mirrors the current C51 test line
   (`init=/init root=/dev/ram0 ... unisoc_wcn_boot.*`). For a postmarketOS
   initramfs, replace the `initrd`/`append` settings with the postmarketOS
@@ -385,6 +427,7 @@ Notes:
 - [Verified static] `CONFIG_CMD_FAT`/`CONFIG_CMD_EXT4` are selected through
   `BOOTSTD_DEFAULTS`, so both FAT and ext4 boot partitions are intended to
   work.
+- No proprietary firmware or stock partitions are included in the payload.
 
 ## If U-Boot starts but does not boot Linux
 
@@ -415,7 +458,10 @@ for fastboot flashing.
 
 ## Test matrix / evidence to report
 
-For every rung of the failure ladder, report:
+The compact checklist is at the end of `START-HERE.md` (always bootloader log,
+screen photo, step, slot, pass/fail; optional read-only root/adb commands for
+Q49/Q50; U-Boot commands if U-Boot comes up). For every rung of the failure
+ladder, report:
 
 1. Active slot (`fastboot getvar current-slot`), exact fastboot commands and
    output, and which files/versions were flashed.
@@ -494,3 +540,5 @@ If the phone does not boot:
 | C51 U-Boot 24bpp framebuffer console works on `0x9caa8000` | **Assumption / hardware verification pending** |
 | U-Boot serial1 921600n8 works without baud programming | **Verified stock rate; physical UART access unverified** |
 | U-Boot vendor_boot partition name is generic `vendor_boot` | **Assumption for by-name; generic fastboot command worked in prior C51 test** |
+| Tester release `c51-test-bundle-20261218` assets and hashes | **Verified** locally with `unzip -l`, `sha256sum`, `fdtget` on the DTB, and `verify-uboot-chainload.py` on `boot_a.img` (artifact from uboot-rmx3830 run `50316054321`, commit `59becd2`; no build changes since, only README `254f049`); no additional stock partition dumps, standalone firmware blobs, or Reeder/Jolla SPL files (step C is the explicitly requested current WCN package) |
+| Tester bundle U-Boot/SD/Linux behavior | **Assumption / Q47 pending hardware test** |

@@ -43,7 +43,7 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F14 | Vendor RE: camera/ISP | **BLOCKED** | generic vendor camera/ISP/CAM source exists in `vendor-dt-modules-5.15/bsp/modules/common/camera`; live sensor slots and CSI/ISP wiring recovered; actual sensor models and vendor camera HAL/modules are not in this workspace, so sensor bring-up cannot start yet |
 | F15 | Vendor RE: modem/SIPC/Trusty | **TODO** | stock DT has `sipc-virt` LTE/pmsys cores, `modem@0/1`, `mailbox@641c0000`, Trusty and 9 MiB `sipc-mem@8e000000`; E5-7.2/MU300 modem ports are references only; no C51 port attempted and no `sipa` DT node found |
 | F16 | Nura/Jolla C2 reference audit | **DONE** | `docs/RESEARCH-NURA.md`: same fork driver set (newer `v7.2-rc6-ums9230-0` tag; Reeder S19 Max Pro S DT is the working T606/UFS reference); Nura config misses only Panfrost/PM-domain/modem/camera/integrated-WCN bits vs our fragment; Jolla C2 U-Boot chainload uses `boot_a` header v4 + `u-boot.bin` + dummy initramfs, while C51 would need its own eMMC board port; Reeder WCN is integrated SIPC, not C51 Marlin3 Lite SDIO; Jolla C2 modified SPL firmware must not be flashed on C51 |
-| F17 | C51 U-Boot chainload port + CI | **WIP** | new non-Reeder `ums9230-hulk` board DTS/defconfig/env/extlinux under `uboot/`; eMMC `sdio3`, SD `sdio0`, 720x1600 r8g8b8 simplefb at `0x9caa8000`, SD-first bootcmd, no UFS/Reeder `prodnv`; 24bpp video patch; CI workflow `.github/workflows/build-ums9230-uboot.yml` builds pinned `ums9230-mainline/u-boot` @ `c92e1b85` + overlay and wraps `u-boot.bin` in header-v4 `boot_a.img` with 4 KiB dummy initramfs; **CI green** in runs `50316240216` (kernel-port) and `50316054321` (standalone repo); hardware unverified (Q47) |
+| F17 | C51 U-Boot chainload port + CI | **WIP** | new non-Reeder `ums9230-hulk` board DTS/defconfig/env/extlinux under `uboot/`; eMMC `sdio3`, SD `sdio0`, 720x1600 r8g8b8 simplefb at `0x9caa8000`, SD-first bootcmd, no UFS/Reeder `prodnv`; 24bpp video patch; CI workflow `.github/workflows/build-ums9230-uboot.yml` builds pinned `ums9230-mainline/u-boot` @ `c92e1b85` + overlay and wraps `u-boot.bin` in header-v4 `boot_a.img` with 4 KiB dummy initramfs; **CI green** in runs `50316240216` (kernel-port) and `50316054321` (standalone repo); single tester bundle release `c51-test-bundle-20261218` (pre-release) packages B/C/SD assets + START-HERE; hardware unverified (Q47) |
 | F18 | GPU/PM-domain overlay enablement | **WIP** | `ums9230-hulk.fragment` adds `CONFIG_DRM_PANFROST=y`, `CONFIG_SPRD_PM_DOMAINS=y`, `CONFIG_PM_DEVFREQ=y`, `CONFIG_PM_OPP=y`; Hulk DTS enables `&gpu { mali-supply = <&vddgpu>; status = "okay"; };` with no invented OPP table; no hardware probe yet (Q33/Q44) |
 | F19 | Firmware/blob manifest + extractor | **DONE** | `firmware/manifest.json` records WCN/GNSS/Hulk INI live pulls, FT8057P-S HK/LT firmware + test INIs, and 8 vendor 5.15 `.ko` inventory entries with sizes/sha256/verified-vs-assumed paths; `scripts/extract-firmware.py` verifies size+sha256, writes `/lib/firmware` and deterministic newc+gzip initramfs, skips non-installable vendor modules; `docs/FIRMWARE-MANIFEST.md`; no blobs committed |
 
@@ -79,6 +79,76 @@ evidence changes.
 | Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
 | Modem / camera / WiFi / GPU | 17 | **WIP** | The C51's WCN is **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`): live `sprd-marlin3` node uses `sdhci-name = <&sdio1>` with `sprd,sc2355-sdio-wifi` child and live `sdio1` is `sdio_wifi`; `sdio3` is eMMC. The earlier integrated-Marlin/SIPC claim came from the wrong dtbo entry (UIS7863 entry 0) and is retracted. `unisoc_wcn_boot` now includes the stage-2 polled SDIO transport (FBR sysaddr, func1 upload, reset release, CALI/ready), CI-green in run `49798598547`, plus default-off `gnss_readback`, `gnss_upload`/`gnss_start` and `pub_int_en0` AON pre-start mask gates; its DTS node and `sdio1` remain disabled; later commits have no hardware test yet. Vendor SDIO transport and the essential `0xf0f0f0f1 -> 0xf0f0f0f2 -> 0xf0f0f0ff` cali/ready handshake are verified against source and firmware; firmware delay/Q40 role are now resolved. GNSS firmware literal `0xabf4c` ↔ system `0x40aabf4c` confirms the DRAM window mapping, while zero-gap/tail writes (Q32) still need hardware. Camera/modem/ISP unstarted; 5.15 GKI modules cannot load on 7.1. |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
+
+---
+
+## 2026-12-18 — session 34: single C51 tester bundle release `c51-test-bundle-20261218`
+
+**State:** Built one tester download bundle as a new immutable pre-release tag,
+`c51-test-bundle-20261218`, on `CodeVortax/kernel-port`. No device access and no
+flashing. U-Boot/kernel/SD behavior remains **unverified** (Q47); the bundle
+only packages the existing CI-built/test images and instructions.
+
+### Done
+
+- **U-Boot artifact provenance** — downloaded
+  `CodeVortax/uboot-rmx3830` CI run `50316054321` artifact
+  `ums9230-hulk-uboot-chainload-59becd289a37f91ab5582ecf3853b1c862c39497`.
+  Build commit is `59becd289a37f91ab5582ecf3853b1c862c39497`; the only later
+  commit is README-only `254f049`, so no rebuild was needed. Re-ran
+  `scripts/verify-uboot-chainload.py`: header v4, kernel 436,984 B, 4096-byte
+  zero dummy initramfs at offset 442,368, total 446,464 B. File hashes match
+  the artifact `SHA256SUMS` (`boot_a.img` `2f3561a9…`, `u-boot.bin`
+  `e56c35cf…`).
+- **Release assets** — built locally under ignored
+  `out/tester-bundle-20261218/`; top-level `SHA256SUMS` plus:
+  - `START-HERE.md` — 12,092 B, sha256 `0c7e443ab18a18a50f477da1e03495917ae8da61a9f11efd0d7c58541faa0c7b`.
+  - `step-B-chainload-boot.zip` — 429,532 B, sha256 `67623bd44edc9e669cdaa4440ef14ac6ef68f31c4d8c244531eb7a43687c78bb`; contains `boot_a.img`, `u-boot.bin`, `extlinux.conf` (derived from the artifact with `initrd` removed because no initramfs is bundled), and `README.md` with exact B steps.
+  - `step-C-kernel-test.zip` — 39,015,888 B, sha256 `31a6afa34b07f4b2656a84927c55814e77f7fa1c102a8edf32917c529284050e`; byte-identical copy of current `kernel-test-wcn-readback-rmx3830.zip` (`boot.img` `609a7d52…`, `vendor_boot.img` `e8d0f53e…` with fixed DTB).
+  - `sd-card-payload.zip` — 6,326,406 B, sha256 `a82be1fd3008602ef8f96f4ec497c1a2680160320e49cd3240cd6b2e6e801daa`; contains `/boot/Image` (CI run `50316240094`, sha256 `f16fdcee…`), `/boot/sprd/ums9230-hulk.dtb` (fixed DTB, sha256 `ed0fe297…`; `fdtget` confirms `sprd,sc-id = "ums9230 1000 1000"` and copied stock strings), `/boot/extlinux/extlinux.conf` (no initrd), and `README.md` with layout/source.
+- **No extra payloads** — no additional stock partition dumps, standalone
+  firmware blobs, or Reeder/Jolla SPL files were added. Step C is the
+  explicitly requested current WCN package: its `vendor_boot.img` carries the
+  stock vendor ramdisk + fixed board DTBO, as documented in the package README.
+- **START-HERE.md** — top vbmeta rule with 2026-12-18 crash reason; 6-line
+  pass summary; exact order; active-slot backup commands for boot/vendor_boot/
+  vbmeta (read-only; stop if names differ) and restore commands; B/C exact
+  fastboot commands, expected screen/output marked assumption, bootloop restore;
+  each step ends with the required send-log/photo sentence; data request
+  checklist includes log retrieval method, trimmed `fastboot getvar all`,
+  optional root/adb Q49/Q50 commands, and U-Boot `mmc list`/`mmc info`/`bdinfo`/
+  `fdt addr`.
+- **Tester message** — `docs/TESTER-MESSAGE.md` has exactly the 6-line paste
+  message linking `https://github.com/CodeVortax/kernel-port/releases/tag/c51-test-bundle-20261218`.
+- **Docs updated** — `docs/TESTING.md` now has the release asset table with
+  hashes, active-slot backup including read-only vbmeta, release paths for B/C,
+  and the ready-made SD payload section (no initrd); `PROGRESS.md` this entry.
+  `docs/DEVICE-FACTS.md` unchanged (no new device fact).
+- **Release** — new immutable pre-release tag
+  `c51-test-bundle-20261218` at
+  `https://github.com/CodeVortax/kernel-port/releases/tag/c51-test-bundle-20261218`
+  with assets `START-HERE.md`, `step-B-chainload-boot.zip`,
+  `step-C-kernel-test.zip`, `sd-card-payload.zip`, `SHA256SUMS`; no existing
+  release/tag modified.
+
+### Static checks run
+
+- `unzip -l` on all three zips; `sha256sum -c SHA256SUMS` top-level and
+  `sha256sum -c SHA256SUMS.txt` inside step-C package.
+- `fdtget -t s` on packed SD DTB for `sprd,sc-id`, `cpuinfo_hardware`,
+  `soc-module`, `soc-manufacturer`.
+- `scripts/verify-uboot-chainload.py` on `boot_a.img`; `unzip -p`/`file`
+  compare embedded `Image`/DTB hashes.
+- `git diff --check`.
+
+### Unverified / next
+
+- Hardware behavior remains unverified: stock LK chainload of U-Boot, U-Boot
+  SD/eMMC/framebuffer/24bpp, extlinux/Linux start, LK DTB acceptance with the
+  fixed DTB (Q47). Do not claim any of it boots.
+- Tester runs ladder in START-HERE, re-checks active slot, never touches vbmeta,
+  and sends full bootloader log + photo + data checklist after B/C. Q49/Q50
+  optional root/adb commands are included in START-HERE.
 
 ---
 
