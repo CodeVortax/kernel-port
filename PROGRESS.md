@@ -85,9 +85,11 @@ evidence changes.
 ## 2026-12-18 — session 33: C51 LK DTB root fix + vbmeta/failure-ladder docs
 
 **State:** Fixed the C51 DTB rejection seen in the tester's slot-A
-`post-restore-uboot-log.txt`.  No device command or flash was run.  DTB fix and
-package rebuild are CI-verified/pending in the run recorded below; hardware
-remains unverified (Q47).
+`post-restore-uboot-log.txt`.  No device was attached or touched and nothing
+was flashed.  The branch CI fetch from Codeberg failed externally before build,
+so the test package was rebuilt locally from the existing CI-built `Image` plus
+the locally built fixed DTB, verified, and uploaded to the rolling release;
+hardware remains unverified (Q47).
 
 ### Done
 
@@ -130,16 +132,42 @@ remains unverified (Q47).
   log" after every step.
 - **Package instructions** — `scripts/package-wcn-test.sh` `test.txt` and
   `README.md` now repeat the vbmeta rule, active-slot rule, exact flash
-  commands, and active-slot restore; package rebuild was run through the
-  branch CI workflow.
+  commands, and active-slot restore.  Fixed unescaped backticks in the
+  unquoted README heredoc (commit `e1c7c61`); the bug made local packaging
+  invoke `fastboot getvar` while no device was attached (waited/killed, no
+  flash), and the generator is now non-interactive.
 - **Device facts** — `docs/DEVICE-FACTS.md` records the stock root property
   set, `sprd,sc-id` rejection, and vbmeta/AVB crash evidence.
 - **Earlier CI result fixed in stale lines**: kernel overlay run
   `50316240094` and U-Boot run `50316240216` both completed **success**
   (`50316240094` was still marked in progress in session 32).
-- **New CI/package verification**: rebuilt test package and packed
-  `vendor_boot` DTB check recorded in the handoff/CI summary below (result
-  added after the push-triggered run).
+- **CI fetch outage (external, verified from failed logs)** — run
+  `50362598204` (push `13cba70`) and dispatch run `50365948580` (`e1c7c61`)
+  both failed before building at the Codeberg fork fetch:
+  `remote: aborting due to possible repository corruption on the remote side`
+  / `early EOF` / `fetch-pack: invalid index-pack output`; the package-release
+  job was skipped.  The new CI `fdtget` gate exists in the workflow but was not
+  exercised by those failed fetches.
+- **Local package rebuild + verification** — used the CI-built kernel `Image`
+  from run `50316240094` (`f16fdcee8d16...`), the locally preprocessed/compiled
+  fixed DTB (`ed0fe2977874...`, change vs old CI DTB is only the four root
+  properties), and the stock vendor ramdisk/bootconfig from the existing
+  package.  Result: `out/wcn-readback-dtb-fix/kernel-test-wcn-readback-rmx3830.zip`
+  sha256 `31a6afa34b07...` (39,015,888 B), `boot.img` sha256
+  `609a7d52006b...` (unchanged), `vendor_boot.img` sha256
+  `e8d0f53e5674...`.  Unzipped the package, unpacked `vendor_boot.img`
+  (`dtb` 49,789 B one-entry DTBO, FDT 49,725 B at offset 64) and ran `fdtget`:
+  root `sprd,sc-id = "ums9230 1000 1000"`, `cpuinfo_hardware = "Unisoc
+  ums9230"`, `soc-module = "UMS9230"`, `soc-manufacturer = "Spreadtrum"`.
+- **Release updated** — uploaded the rebuilt package to the rolling
+  pre-release `https://github.com/CodeVortax/kernel-port/releases/tag/wcn-readback-test`
+  (asset `kernel-test-wcn-readback-rmx3830.zip`, 39,015,888 B, digest
+  `sha256:31a6afa34b07...` matching local); release notes record the DTB fix
+  and the external Codeberg CI outage.
+- **Standalone U-Boot repo updated** — pushed `254f049` to
+  `CodeVortax/uboot-rmx3830` `main`: README now records the successful CI runs,
+  Q48/vbmeta rule, separate stock-DTB `sprd,sc-id` fix, and active-slot rule
+  (tester slot A; no vbmeta edit).
 
 ### Static checks run
 
@@ -147,6 +175,8 @@ remains unverified (Q47).
   `fdtget -t s` confirms `sprd,sc-id=ums9230 1000 1000` and the copied strings.
 - `sh -n scripts/package-wcn-test.sh`, `sh -n scripts/pack-fork-images.sh`,
   PyYAML parse of both fork/U-Boot workflows.
+- Local package build with existing CI `Image` + fixed DTB; unzip +
+  `unpack_vendor_boot.py` + `dd skip=64` + `fdtget -t s` on packed `board.dtb`.
 - `git diff --check`.
 
 ### WIP / next
@@ -155,8 +185,9 @@ remains unverified (Q47).
   touch vbmeta, send full bootloader log after each rung.  Q47/Q48 status:
   Q48 explained (vbmeta-flag-triggered LK NULL call); separate DTB sc-id bug
   fixed; Q47 (chainload/SD/eMMC/framebuffer) still hardware-unverified.
-- Rebuilt package DTB property verification pending the CI push-triggered
-  package run; do not flash until that check is green.
+- Rebuilt package DTB property is verified and the release asset is updated;
+  CI build remains blocked by the external Codeberg fetch failure (rerun when
+  Codeberg recovers to exercise the new `fdtget` gate end-to-end).
 
 ---
 

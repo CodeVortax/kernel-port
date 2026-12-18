@@ -481,7 +481,7 @@ If the phone does not boot:
 |---|---|
 | Stock vendor_boot DTB root `sprd,sc-id` is string `"ums9230 1000 1000"`; `sprd,board_id` is absent | **Verified** by `fdtget` on `stock/vendor_boot/board.dtb` |
 | Missing root `sprd,sc-id` caused LK `Property sprd,sc-id is not formatted correctly` / `No matching DTB could be found` / kernel_dtb_parse panic (34 times) | **Verified** from 2026-12-18 `post-restore-uboot-log.txt` |
-| Overlay DTB now has exact stock `sprd,sc-id`, `cpuinfo_hardware`, `soc-module`, `soc-manufacturer` strings | **Verified** by local `cpp`+`dtc`+`fdtget`; CI `fdtget` gate added; rebuilt package verification pending/recorded in PROGRESS |
+| Overlay DTB now has exact stock `sprd,sc-id`, `cpuinfo_hardware`, `soc-module`, `soc-manufacturer` strings | **Verified** by local `cpp`+`dtc`+`fdtget`, and by unpacking the rebuilt package's `vendor_boot.img` (FDT 49,725 B at offset 64) and reading `sprd,sc-id = "ums9230 1000 1000"`. CI `fdtget` gate added; branch CI fetch from Codeberg failed externally on 2026-12-18 (see PROGRESS). |
 | LK control DT says `ums9230 hulk 1000`; accepted stock DTB says `ums9230 1000 1000` | **Verified** from the 2026-12-18 report |
 | Editing `vbmeta_a` flags causes stock-LK AVB instruction abort at EL2 PC `0x0` (`blr x3`, `x3=0`) | **Verified** from 2026-12-18 `post-restore-uboot-log.txt` (5 times) |
 | Device unlocked; LK skips verification without vbmeta edit | **Verified** from same log |
