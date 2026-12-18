@@ -7,16 +7,17 @@ writes to the phone.
 
 ## Tester bundle (single download)
 
-Release: **[c51-test-bundle-20261218](https://github.com/CodeVortax/kernel-port/releases/tag/c51-test-bundle-20261218)**
-(pre-release, new immutable tag; the tester starts with `START-HERE.md`):
+Release: **[c51-test-bundle-20261219](https://github.com/CodeVortax/kernel-port/releases/tag/c51-test-bundle-20261219)**
+(pre-release, new immutable tag, 2026-12-19; supersedes the 2026-12-18 bundle;
+the tester starts with `START-HERE.md`):
 
 | asset | contents / source | sha256 |
 |---|---|---|
-| `START-HERE.md` | one-page order `backup -> B -> report -> restore -> C -> report -> restore`, active-slot backup/restore commands, vbmeta rule, data request checklist | `0c7e443ab18a18a50f477da1e03495917ae8da61a9f11efd0d7c58541faa0c7b` |
-| `step-B-chainload-boot.zip` | `boot_a.img` + `u-boot.bin` from `CodeVortax/uboot-rmx3830` CI run `50316054321` (commit `59becd2`; only later commit `254f049` is README-only) + derived `extlinux.conf` (no `initrd` line) + README | `67623bd44edc9e669cdaa4440ef14ac6ef68f31c4d8c244531eb7a43687c78bb` |
-| `step-C-kernel-test.zip` | exact current WCN-readback package `kernel-test-wcn-readback-rmx3830.zip` (`boot.img` `609a7d52…`, `vendor_boot.img` `e8d0f53e…` with the fixed DTB) | `31a6afa34b07f4b2656a84927c55814e77f7fa1c102a8edf32917c529284050e` |
-| `sd-card-payload.zip` | `/boot/Image` (CI run `50316240094`, `f16fdcee…`), `/boot/sprd/ums9230-hulk.dtb` (fixed DTB, `ed0fe297…`), `/boot/extlinux/extlinux.conf` (no initrd), README | `a82be1fd3008602ef8f96f4ec497c1a2680160320e49cd3240cd6b2e6e801daa` |
-| `SHA256SUMS` | checksums of the four assets above | — |
+| `START-HERE.md` | one-page order `backup -> B -> report -> restore -> C -> report -> restore`, active-slot backup/restore commands, vbmeta rule, data request checklist; warns that the old step-C must not be used | `c2594feffe51489e02c821624eea1f4fccf01bd21512d1cd0ea19688b721b4a5` |
+| `step-B-chainload-boot.zip` | unchanged: `boot_a.img` + `u-boot.bin` from `CodeVortax/uboot-rmx3830` CI run `50316054321` (commit `59becd2`) + derived `extlinux.conf` (no `initrd` line) + README | `67623bd44edc9e669cdaa4440ef14ac6ef68f31c4d8c244531eb7a43687c78bb` |
+| `step-C-kernel-test.zip` | corrected WCN-readback package (`boot.img` `609a7d52…`, `vendor_boot.img` `fa3c82a6…` with the DTB that has all 63 stock-overlay symbols/phandles) | `3398f1b08aec3a755ab9807f6a0d6541c5cf13712be41c609984419dcb935259` |
+| `sd-card-payload.zip` | `/boot/Image` (`f16fdcee…`), fixed `/boot/sprd/ums9230-hulk.dtb`, `/boot/extlinux/extlinux.conf` (no initrd), README | `2f9e3411775cc269387b4e3411eee215d8fecab1d109941a804c8fa471954ace` |
+| `SHA256SUMS` | checksums of the four assets above | `29ac0e3d3a25c29a22226a18f919607cdeb9d6897a3c465281b9fd4e5771da5b` |
 
 The bundle adds **no** additional stock partition dumps, standalone firmware
 blobs, or Reeder/Jolla SPL files; step C is the explicitly requested current
@@ -131,13 +132,13 @@ failure; all 18 stock-sized `0x20f83` loads do not.
 **The DTB in the published `c51-test-bundle-20261218` step-C package (and in
 the rolling `wcn-readback-test` package) predates this fix.**  It is the
 `0xc23d` DTB and will still hit `FDT_ERR_NOTFOUND`; do not treat it as a
-bootable test.  A corrected package has been assembled locally at
-`out/wcn-overlay-symbols-fix/` (`kernel-test-wcn-readback-rmx3830.zip`
-sha256 `3398f1b08aec3a755ab9807f6a0d6541c5cf13712be41c609984419dcb935259`,
+bootable test.  The corrected package is published in
+**[c51-test-bundle-20261219](https://github.com/CodeVortax/kernel-port/releases/tag/c51-test-bundle-20261219)**
+as `step-C-kernel-test.zip`
+(sha256 `3398f1b08aec3a755ab9807f6a0d6541c5cf13712be41c609984419dcb935259`;
 `boot.img` `609a7d52…` unchanged, `vendor_boot.img`
-`fa3c82a68bddff1c711a4ad46a41e291c681a73ccfe87182d2644c4fcf8c9e4f`), but it
-is **not yet published**.  Wait for a new immutable pre-release tag before
-flashing step C.
+`fa3c82a68bddff1c711a4ad46a41e291c681a73ccfe87182d2644c4fcf8c9e4f`).
+The release's SD payload also carries the same fixed DTB.
 
 The fix is static/local verified with `fdtoverlay` (0 errors); hardware boot is
 still unverified (Q47).  The overlay-only WCN node at `/sprd-marlin3` is kept

@@ -83,6 +83,37 @@ evidence changes.
 
 ---
 
+## 2026-12-19 — session 36: publish `c51-test-bundle-20261219`
+
+**State:** User asked to publish.  Pushed `e71edb4` to
+`origin/rmx3830/wcn-readback-test` and created a new immutable pre-release,
+**[c51-test-bundle-20261219](https://github.com/CodeVortax/kernel-port/releases/tag/c51-test-bundle-20261219)**,
+targeting full commit `e71edb49807f6e2e609d5bf6be1108715c6fa945`.
+`c51-test-bundle-20261218` and rolling `wcn-readback-test` were not modified.
+
+### Published assets (remote digests verified)
+
+| asset | sha256 |
+|---|---|
+| `START-HERE.md` | `c2594feffe51489e02c821624eea1f4fccf01bd21512d1cd0ea19688b721b4a5` |
+| `step-B-chainload-boot.zip` | `67623bd44edc9e669cdaa4440ef14ac6ef68f31c4d8c244531eb7a43687c78bb` |
+| `step-C-kernel-test.zip` | `3398f1b08aec3a755ab9807f6a0d6541c5cf13712be41c609984419dcb935259` |
+| `sd-card-payload.zip` | `2f9e3411775cc269387b4e3411eee215d8fecab1d109941a804c8fa471954ace` |
+| `SHA256SUMS` | `29ac0e3d3a25c29a22226a18f919607cdeb9d6897a3c465281b9fd4e5771da5b` |
+
+`gh release create` timed out while uploading the 39 MB step-C asset; the
+release existed with the other four assets, and `gh release upload` completed
+step C afterwards.  Remote asset digests, sizes and `state=uploaded` were
+re-checked against the local files; all five match.
+
+### Next
+
+- Tester runs the ladder from the new `START-HERE.md`, active slot first,
+  never touching vbmeta, and sends the full bootloader log + pstore output
+  after B and C.  Q47, Q51 and Q52 remain open.
+
+---
+
 ## 2026-12-19 — session 35: LK `/dtbo` overlay symbol fix + boot-log reconciliation
 
 **State:** Statically fixed the second LK FDT failure: the stock Hulk
