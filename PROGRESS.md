@@ -153,10 +153,16 @@ unverified; static checks and local script runs pass.
 - **Published standalone U-Boot repo** — created
   <https://github.com/CodeVortax/uboot-rmx3830>, pushed `main` at `59becd2`
   (`arm: ums9230-hulk: add Realme C51 U-Boot chainload port`) with the overlay
-  files, scripts, README and its own build workflow; the push triggered CI run
-  `50316054321` (in progress at write time; result not yet recorded here).
-  The new repo is mirrored from `uboot/` here; no blobs or kernel sources were
-  added to it.
+  files, scripts, README and its own build workflow; CI run `50316054321`
+  succeeded in 1m21s and uploaded artifact
+  `ums9230-hulk-uboot-chainload-59becd289a37f91ab5582ecf3853b1c862c39497`
+  (411,143 B).  The new repo is mirrored from `uboot/` here; no blobs or
+  kernel sources were added to it.
+- **CI after push** — kernel-port run `50316240216` (`ums9230-hulk U-Boot
+  chainload`) succeeded, confirming the pinned fork + overlay build, control-DT
+  `fdtget` checks, header-v4 `boot_a.img` and verifier in CI.  Kernel overlay
+  run `50316240094` (`ums9230-hulk (fork overlay)`) was still in progress at
+  write time.
 - **Device facts** — `docs/DEVICE-FACTS.md` updated with FT8057P-S HK selection
   evidence, live WCN/GNSS/INI hashes, empty vendor_boot `/odm/firmware`, vendor
   `focaltech_touch-modules.ko` hash, and GPU overlay status.
