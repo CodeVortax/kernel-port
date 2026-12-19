@@ -85,6 +85,20 @@ evidence changes.
 
 ---
 
+## 2026-12-19 — session 39: publish `c51-test-bundle-20261219` (was draft)
+
+**State:** User asked to publish the release.  The GitHub release had been
+left in draft state (`publishedAt: null`, tag not on remote).  All five
+uploaded assets were verified against local `out/tester-bundle-20261219/`
+sha256 first, then release id `488592665` was PATCHed to `draft=false,
+prerelease=true`.  Verified `refs/tags/c51-test-bundle-20261219` ->
+`e71edb49807f6e2e609d5bf6be1108715c6fa945`, anonymous API HTTP 200, and all
+five asset digests unchanged.  `c51-test-bundle-20261218` and rolling
+`wcn-readback-test` were not touched.  No kernel/DTB rebuild; local commits
+`d67a3cc` and `a73c74b` remain unpushed.
+
+---
+
 ## 2026-12-19 — session 38: Jolla C2/Reeder reference follow-up (FGU, SD, panel, touch)
 
 **State:** User asked what else can be adapted from the discovered Jolla C2
