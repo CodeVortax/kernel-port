@@ -150,6 +150,32 @@ replace its charge voltage.  Full stock-vs-ours merged-tree values are in
 `docs/DTB-COMPARISON.md`.  This is static verification only; Q47 (hardware)
 remains open.
 
+### Test image handoffs (verified from tester logs 2026-12-19)
+
+Logs: `step-B-uboot-log.txt` and `step-C-uboot-log.txt` (LK stored logs, 266
+LK sections each; no U-Boot or Linux console output). On unit 2
+(`lcd_id=ID41`, `lcd_icnl9916c_inx_mipi_hd`, `rfboard.id=2`, slot `_a`):
+
+- At `2026-12-19_18-08-13` LK loaded header-v4 `boot_a` with kernel
+  436,984 B and dummy ramdisk 4,096 B (matching `step-B-chainload-boot.zip`'s
+  `boot_a.img` containing `u-boot.bin`) and logged
+  `[start_linux] start linux at PC:0x80080000, dt_addr:0x9df00000`.
+  So the stock bootloader did start the U-Boot chainload image.
+- At `2026-12-19_20-11-27` LK loaded `boot_a` kernel 13,146,624 B (zero
+  ramdisk) and `vendor_boot` ramdisk 36,140,521 B / vendor dt 65,885 B, then
+  logged the same `start_linux` PC/dt. These match the final
+  `c51-test-bundle-20261219` Step-C images (kernel sha256 `f16fdcee…`,
+  vendor DTB `0a398eca…`), so the final C images were started too.
+- Neither log contains `U-Boot`, `bootflow`, `extlinux`, `Linux version 7.`
+  or pstore output; they end at the kernel handoff and cannot show how far
+  Linux got or what caused the reported visual artifact.
+- The 18:10:00 boot entered `AUTODLOADER_REBOOT`/USB download mode and wrote
+  `vendor_boot_a` (`0x6400000` = 104,857,600 B); the 20:16:11 download boot
+  wrote slot-B `boot_b`, `dtbo_b`, `vbmeta_b`, `vendor_boot_b`.
+- Unit 2 slot-A stock sizes observed in the logs: `boot` kernel 44,050,944 B;
+  `vendor_boot` ramdisk 36,175,139 B / vendor dt 135,107 B. These differ from
+  the unit-1 `~/bo` dump (49,789,440 B; 36,140,521 B / 134,831 B).
+
 ### Packaging facts (verified 2026-12-11)
 
 - Stock `boot.img`: the 49,789,440 B kernel ends at 49,795,072; a **16 KiB

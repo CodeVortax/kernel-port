@@ -43,11 +43,11 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F14 | Vendor RE: camera/ISP | **BLOCKED** | generic vendor camera/ISP/CAM source exists in `vendor-dt-modules-5.15/bsp/modules/common/camera`; live sensor slots and CSI/ISP wiring recovered; actual sensor models and vendor camera HAL/modules are not in this workspace, so sensor bring-up cannot start yet |
 | F15 | Vendor RE: modem/SIPC/Trusty | **TODO** | stock DT has `sipc-virt` LTE/pmsys cores, `modem@0/1`, `mailbox@641c0000`, Trusty and 9 MiB `sipc-mem@8e000000`; E5-7.2/MU300 modem ports are references only; no C51 port attempted and no `sipa` DT node found |
 | F16 | Nura/Jolla C2 reference audit | **DONE** | `docs/RESEARCH-NURA.md`: same fork driver set (newer `v7.2-rc6-ums9230-0` tag; Reeder S19 Max Pro S DT is the working T606/UFS reference); Nura config misses only Panfrost/PM-domain/modem/camera/integrated-WCN bits vs our fragment; Jolla C2 U-Boot chainload uses `boot_a` header v4 + `u-boot.bin` + dummy initramfs, while C51 would need its own eMMC board port; Reeder WCN is integrated SIPC, not C51 Marlin3 Lite SDIO; Jolla C2 modified SPL firmware must not be flashed on C51 |
-| F17 | C51 U-Boot chainload port + CI | **WIP** | new non-Reeder `ums9230-hulk` board DTS/defconfig/env/extlinux under `uboot/`; eMMC `sdio3`, SD `sdio0`, 720x1600 r8g8b8 simplefb at `0x9caa8000`, SD-first bootcmd, no UFS/Reeder `prodnv`; 24bpp video patch; CI workflow `.github/workflows/build-ums9230-uboot.yml` builds pinned `ums9230-mainline/u-boot` @ `c92e1b85` + overlay and wraps `u-boot.bin` in header-v4 `boot_a.img` with 4 KiB dummy initramfs; **CI green** in runs `50316240216` (kernel-port) and `50316054321` (standalone repo); single tester bundle release `c51-test-bundle-20261218` (pre-release) packages B/C/SD assets + START-HERE; hardware unverified (Q47) |
+| F17 | C51 U-Boot chainload port + CI | **WIP** | new non-Reeder `ums9230-hulk` board DTS/defconfig/env/extlinux under `uboot/`; eMMC `sdio3`, SD `sdio0`, 720x1600 r8g8b8 simplefb at `0x9caa8000`, SD-first bootcmd, no UFS/Reeder `prodnv`; 24bpp video patch; CI workflow `.github/workflows/build-ums9230-uboot.yml` builds pinned `ums9230-mainline/u-boot` @ `c92e1b85` + overlay and wraps `u-boot.bin` in header-v4 `boot_a.img` with 4 KiB dummy initramfs; **CI green** in runs `50316240216` (kernel-port) and `50316054321` (standalone repo); single tester bundle releases `c51-test-bundle-20261218`/`c51-test-bundle-20261219`; **LK started the chainload image on hardware** in the 2026-12-19 18:08 log (`boot_a` kernel 436,984 B + 4,096 B ramdisk, `start_linux` PC `0x80080000`), but U-Boot console/SD/eMMC/framebuffer and kernel handoff are unverified (Q47) |
 | F18 | GPU/PM-domain overlay enablement | **WIP** | `ums9230-hulk.fragment` adds `CONFIG_DRM_PANFROST=y`, `CONFIG_SPRD_PM_DOMAINS=y`, `CONFIG_PM_DEVFREQ=y`, `CONFIG_PM_OPP=y`; Hulk DTS enables `&gpu { mali-supply = <&vddgpu>; status = "okay"; };` with no invented OPP table; no hardware probe yet (Q33/Q44) |
 | F19 | Firmware/blob manifest + extractor | **DONE** | `firmware/manifest.json` records WCN/GNSS/Hulk INI live pulls, FT8057P-S HK/LT firmware + test INIs, and 8 vendor 5.15 `.ko` inventory entries with sizes/sha256/verified-vs-assumed paths; `scripts/extract-firmware.py` verifies size+sha256, writes `/lib/firmware` and deterministic newc+gzip initramfs, skips non-installable vendor modules; `docs/FIRMWARE-MANIFEST.md`; no blobs committed |
 | F20 | LK `/dtbo` overlay DTB compatibility | **DONE (static)** | `dtc -@` plus 63 overlay labels/phandles; stock overlay merges with `fdtoverlay` rc 0; overlay edits isolated in stubs, WCN overlay node disabled, mainline WCN/battery nodes separate; `check-hulk-dtb.py` CI/pack gate; hardware boot still Q47 |
-| F21 | Second-pass boot-log findings | **DONE (analysis)** | Tester unit reports `lcd_id=ID41 lcd_name=lcd_icnl9916c_inx_mipi_hd` (not FT8057P-S); HW watchdog reset confirmed pending after 190/190 `jump to kernel`; LK does patch `/memory`; `0xc175` = malformed `sprd,sc-id` DTB rejection. Panel + WDT driver changes not yet built |
+| F21 | Second-pass boot-log findings | **DONE (analysis)** | Tester unit reports `lcd_id=ID41 lcd_name=lcd_icnl9916c_inx_mipi_hd` (not FT8057P-S); HW watchdog reset confirmed pending after 190/190 `jump to kernel`; LK does patch `/memory`; `0xc175` = malformed `sprd,sc-id` DTB rejection. Step-B log confirms LK started the chainload image; Step-C log confirms the final C images (kernel 13,146,624 B, vendor dt 65,885 B) were loaded and started on slot A at 20:11:27. Neither LK log has kernel output or pstore; the C artifact remains unresolved (Q56). Panel + WDT driver changes not yet built |
 | F22 | Jolla C2 reference follow-ups (FGU/SD) | **DONE (static)** | FGU gets stock C51 `sprd,calib-resistance-micro-ohms = <5000>` (mainline driver probe requirement) and `power-supplies = <&sgm41512>`; `sdio0` enabled with stock C51 PHY delays/supplies and overlay `cd-gpios = <&eic_sync 35 ACTIVE_HIGH>`; DTB 66,201 B, 63 labels, `fdtoverlay` rc 0. ICNL9916C panel variant, ChipOne touch bus and modem/audio gaps audited in `docs/RESEARCH-NURA.md`; not built |
 
 ---
@@ -82,6 +82,58 @@ evidence changes.
 | Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
 | Modem / camera / WiFi / GPU | 17 | **WIP** | The C51's WCN is **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`): live `sprd-marlin3` node uses `sdhci-name = <&sdio1>` with `sprd,sc2355-sdio-wifi` child and live `sdio1` is `sdio_wifi`; `sdio3` is eMMC. The earlier integrated-Marlin/SIPC claim came from the wrong dtbo entry (UIS7863 entry 0) and is retracted. `unisoc_wcn_boot` now includes the stage-2 polled SDIO transport (FBR sysaddr, func1 upload, reset release, CALI/ready), CI-green in run `49798598547`, plus default-off `gnss_readback`, `gnss_upload`/`gnss_start` and `pub_int_en0` AON pre-start mask gates; its DTS node and `sdio1` remain disabled; later commits have no hardware test yet. Vendor SDIO transport and the essential `0xf0f0f0f1 -> 0xf0f0f0f2 -> 0xf0f0f0ff` cali/ready handshake are verified against source and firmware; firmware delay/Q40 role are now resolved. GNSS firmware literal `0xabf4c` ↔ system `0x40aabf4c` confirms the DRAM window mapping, while zero-gap/tail writes (Q32) still need hardware. Camera/modem/ISP unstarted; 5.15 GKI modules cannot load on 7.1. |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
+
+---
+
+## 2026-12-19 — session 42: Step-B/Step-C LK logs; both image handoffs started
+
+**State:** Reviewed `step-B-uboot-log.txt` (14,070,673 B, 252,144 lines) and
+`step-C-uboot-log.txt` (14,136,306 B, 253,051 lines), with their 16 MiB
+zero-padded raw siblings. Both are LK stored logs, not UART/U-Boot captures:
+266 LK sections each, zero `U-Boot`, `bootflow`, `extlinux` or
+`Linux version 7.` lines. The tester's artifact photo is from the C work.
+
+### Verified
+
+- Unit under test is unit 2 (`lcd_id=ID41`,
+  `lcd_icnl9916c_inx_mipi_hd`, `rfboard.id=2`), slot `_a`.
+- Step-B log: at `2026-12-19_18-08:13` LK loaded header-v4 `boot_a` with
+  kernel 436,984 B and dummy ramdisk 4,096 B (the U-Boot chainload
+  `boot_a.img`) and logged
+  `[start_linux] start linux at PC:0x80080000, dt_addr:0x9df00000`.
+  This closes the "does LK chainload U-Boot" half of Q47; U-Boot's own
+  SD/eMMC/framebuffer/kernel behavior is still unverified.
+- Step-C log: at `2026-12-19_20-11-27` LK loaded `boot_a` kernel
+  13,146,624 B + zero ramdisk and `vendor_boot` ramdisk 36,140,521 B / dt
+  65,885 B, then started Linux at the same PC/dt address. These are exactly
+  the final bundle sizes (kernel sha256 `f16fdcee…`, vendor DTB
+  `0a398eca…`). **The final C images were loaded and started on hardware.**
+- The 20:10:42 cycle before C loaded the stock 44,050,944 B kernel; the
+  20:11:24 LK entry reports a pending hardware-watchdog reset
+  (`raw rst_mode is 2040`, `rst_mode==40`, `hw watchdog rst int pending`).
+- After C start the next LK record has RTC 1970, `hw_rst_mode==80`, raw
+  reset mode 0 and no watchdog pending, but the circular log wraps into older
+  records; C's reset cause is not established.
+- At `20:16:11` a download-mode boot wrote slot-B `boot_b`, `dtbo_b`,
+  `vbmeta_b`, `vendor_boot_b` and rebooted; confirm it was a stock restore
+  and keep vbmeta untouched.
+- Unit 2 slot-A stock sizes (`boot` kernel 44,050,944 B; `vendor_boot`
+  ramdisk 36,175,139 B / dt 135,107 B) differ from the unit-1 `~/bo` dump;
+  take a fresh unit-2 backup before treating them as identical.
+- All 8 minidump `Linux version` lines are 5.15.211 GrayRavens builds; no
+  7.1 version or pstore record is present.
+
+**WIP:** The photo (slot A) shows the LK Android splash at the bottom with
+garbled text-like bands across the top third. It is consistent with the 7.1
+early display path (or a broken framebuffer console), but both LK logs end at
+the kernel handoff. A repeat C run with COM5 at 921600 8N1 received 0 bytes,
+and pstore was empty after restoring/booting Android. Our branch still has
+only the FT8057P-S panel driver while this unit is ICNL9916C INX (Q53/Q56).
+
+**Next:** read pstore before Android init (TWRP) or search Android
+dropbox/ramdump storage; confirm what COM5 is; get a sharper photo. Then fix
+the specific display/panel/watchdog fault. No kernel/DTS change in this
+session; docs only.
 
 ---
 
@@ -2571,15 +2623,16 @@ nothing is journalled before a panic, even though the script had truncated and r
 | Q44 | Does the C51 GPU probe with the fork's `sprd,ums9230-mali` node once the overlay enables `&gpu`, `CONFIG_DRM_PANFROST=y` and `CONFIG_SPRD_PM_DOMAINS=y`? Does T612 need an explicit GPU OPP table or coherency setup? | F13 GPU bring-up; test branch package + dmesg/GPU_ID (also Q33); cross-device E5 Panfrost comparison is in `docs/RESEARCH-GPU.md` and its glue is not directly reusable |
 | Q45 | How much of the E5-7.2 WCN stack can be ported to C51 without losing Qogirl6-specific vendor paths, and does the full stack (PUB_INT thread, GNSS power-domain close, calibration writeback, mem_pd/slp_mgr) replace the remaining stage-2 gaps? | F12 WCN bring-up; E5-7.2 is a working cross-device reference, but the WCN core differs and C51 hardware tests are still required |
 | Q46 | Can C51's SIPC modem/Trusty stack use the E5-7.2/MU300 modem ports, and does C51 use SIPA? | F15 modem bring-up; C51 stock DT has SIPC LTE/pmsys, `modem@0/1`, mailbox and Trusty, but no SIPA node was found and no C51 port exists yet |
-| Q47 | Does the C51 stock bootloader chainload a U-Boot `boot_a` v4 image, and can the C51 U-Boot port read the eMMC (`sdio3`) / SD card? | C51 port now implemented under `uboot/` (non-Reeder `ums9230-hulk` DTS/defconfig/env, 24bpp patch, build scripts and draft CI workflow) and validated statically; chainload image builder + verifier tested locally, but CI build and hardware boot/SD/eMMC/framebuffer/readback are still pending tester report |
+| Q47 | Does the C51 stock bootloader chainload a U-Boot `boot_a` v4 image, and can the C51 U-Boot port read the eMMC (`sdio3`) / SD card? | **Chainload start verified 2026-12-19:** LK loaded the Step-B `boot_a` (kernel 436,984 B + 4,096 B ramdisk) and logged `start_linux` at PC `0x80080000`. U-Boot's own bootflow/extlinux/eMMC/SD/framebuffer output is not in the LK storage log, so those remain open. The tester says he has only run Step C; the artifact report belongs to C (Q56) |
 | ~~Q48~~ | ~~What caused the 2026-12-17 WCN readback test EL2 abort at PC `0x0` after `vbmeta_a: VERIFICATION_DISABLED`?~~ **EXPLAINED (2026-12-18):** the tester's `vbmeta_a` flag edit triggered a stock-LK AVB NULL function-pointer call (`blr x3`, `x3=0`, EL2 PC 0x0, ESR 0x8600000d; 5 occurrences); device is unlocked and LK logs `Device Status is unlock, skip boot image verify`, so no vbmeta edit is needed. Separate bug: without the vbmeta edit, LK rejected our old vendor_boot DTB because root `sprd,sc-id` was missing (`Property sprd,sc-id is not formatted correctly` / `No matching DTB could be found` / kernel_dtb_parse panic, 34 times). Overlay now carries stock string `ums9230 1000 1000`; CI checks it. | Leave vbmeta untouched; retest failure ladder in `docs/TESTING.md` (Q47 chainload hardware still open) |
 | Q49 | Are the stock C51 touch firmware/test INI files really at `/vendor/firmware/focaltech_ts_fw_ft8057p_ld_hk.bin` and `FT8057P_Latte_*.ini`? | Need read-only pull/list of `/vendor/firmware` from the phone; vendor source confirms the filenames and HK variant, but stock device path is inferred from `request_firmware()` and `firmware_class.path` |
 | Q50 | Where does the vendor stack request/use `bt_configure_rf_hulk.ini`? | Live `/odm/firmware` path and content hash are verified, but no request site was found in the available vendor source; needs vendor/source search or runtime `strace`/log |
 | ~~Q51~~ | ~~What are the two `0xc175` (49,525 B) DTB loads that show no nearby overlay error?~~ **ANSWERED (2026-12-19):** earlier DTB with malformed root `sprd,sc-id`; LK logs `Property sprd,sc-id is not formatted correctly` / `No matching DTB could be found` / `load dt error!` / `panic … kernel_dtb_parse thread is error` (elr 0x0). Rejected-DTB panics, not successful boots | — |
 | ~~Q52~~ | ~~Does the bootloader-enabled watchdog reset the phone on Linux boot without `CONFIG_SPRD_WATCHDOG`?~~ **ANSWERED (evidence, 2026-12-19):** `sprdboot.wdten=e551` and `wdt was enabled by miscdata` in every boot; 190/190 `jump to kernel` events are followed by `hw watchdog int raw status 0x8` / `hw watchdog rst int pending` / `rst_mode=0x1b` (27 abnormal). Kernel has no driver; enabling `CONFIG_SPRD_WATCHDOG` alone is not enough because `sprd_wdt_probe()` never sets `WDOG_HW_RUNNING` | Exact timeout/observed delay still to measure after the driver+probe fix |
-| Q53 | Confirm the unit under test: log unit reports `lcd_id=ID41 lcd_name=lcd_icnl9916c_inx_mipi_hd`, `rfboard.id=2`, slot `_a`; the earlier Q1 dump was `lcd_id=ID23` FT8057P-S, `rfboard.id=1`, slot `_b` | Panel DTS/config choice for the tester package: switch to `chipone,icnl9916-720x1600-panel` + `CONFIG_DRM_PANEL_CHIPONE_ICNL9916_720_1600`, or ship both DTBs; ask tester to confirm `/proc/cmdline` |
+| Q53 | Confirm the unit under test: log unit reports `lcd_id=ID41 lcd_name=lcd_icnl9916c_inx_mipi_hd`, `rfboard.id=2`, slot `_a`; the earlier Q1 dump was `lcd_id=ID23` FT8057P-S, `rfboard.id=1`, slot `_b` | Panel DTS/config choice for the tester package: our branch has no ICNL9916C DRM panel driver yet (only FT8057P-S), so we must port the INX init sequence from vendor `lcd_icnl9916c_inx_mipi_hd.dtsi` or ship separate DTBs; the Step-B log reconfirms ID41/rfboard 2/slot A |
 | Q54 | What watchdog timeout does LK program from miscdata (`timeout-sec` in DT is 12 s, stock also 12 s; observed reset interval not measured from this log) | Watchdog timeout / reset-delay expectations once the driver keeps it alive |
 | Q55 | The device applies Hulk dtbo entry `0x410000` at offset `0x246e03`, size `0x17607` (95,751 B), larger than our 94,965 B extract. All five extracted `id4259840` revisions share the same 63 fixup labels; unknown whether the 95,751 B revision adds child nodes/properties | Residual overlay-compat risk; verify against a fresh `/dtbo` dump if the fixed DTB still logs FDT overlay errors |
+| Q56 | What produced the visual artifact in the tester's photo (7.1 display path: DPU/DSI/panel/backlight, or something earlier), and how far did the 7.1 kernel get? | Step-C LK log (2026-12-19 20:11:27, slot A) confirms the final C images were loaded and started (kernel 13,146,624 B sha256 `f16fdcee…`; vendor DTB 65,885 B sha256 `0a398eca…`). The LK log has no 7.1 kernel output or pstore. Tester then repeated C with COM5 open at 921600 8N1 and got **0 bytes**; after restoring and booting Android `/sys/fs/pstore` was empty. Need pstore read before Android init (TWRP) or Android dropbox/ramdump search, and confirmation of what COM5 is. Our branch has only the FT8057P-S panel driver while this unit is ICNL9916C INX (Q53), a suspect but not verified |
 
 Resolve Q5 (clock rates) and Q8 (reboot cause) with `scripts/collect-device-facts.sh`; Q7
 needs an actual boot of the 7.1 kernel.

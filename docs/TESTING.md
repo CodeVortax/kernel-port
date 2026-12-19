@@ -1,9 +1,21 @@
 # Testing the C51 (RMX3830): stock baseline, U-Boot chainload, kernel test
 
-Status: **U-Boot/chainload and the Linux test images are not yet hardware-validated.**
-The U-Boot chainload image, Linux DTB and test packages have been built and
-statically/CI-verified. The tester performs every flash; this repository never
-writes to the phone.
+Status: **LK has started both the U-Boot chainload image and the final Step-C Linux images on hardware; U-Boot's own execution and the 7.1 kernel output are still not captured.** The U-Boot chainload image, Linux DTB and test packages have been built and statically/CI-verified. The tester performs every flash; this repository never writes to the phone.
+
+Latest Step-C evidence (`step-C-uboot-log.txt`, LK stored log): at
+2026-12-19 20:11:27 LK loaded `boot_a` kernel 13,146,624 B and
+`vendor_boot` ramdisk 36,140,521 B / dt 65,885 B, then logged
+`[start_linux] start linux at PC:0x80080000, dt_addr:0x9df00000`. These match
+the final bundle (kernel sha256 `f16fdcee…`, vendor DTB `0a398eca…`). The log
+contains no 7.1 kernel output or pstore record and cannot diagnose the
+reported visual artifact; a COM5/UART capture or `/sys/fs/pstore/*` is needed.
+
+Latest Step-B evidence (`step-B-uboot-log.txt`, LK stored log): LK loaded the
+chainload `boot_a.img` (kernel 436,984 B + 4,096 B ramdisk) and logged
+`[start_linux] start linux at PC:0x80080000, dt_addr:0x9df00000` at
+2026-12-19 18:08:13. The log has no U-Boot `bootflow`/`extlinux` lines, no
+`Linux version 7.` lines and no pstore output. See `docs/BOOT-LOG-ANALYSIS.md`
+for details and the evidence needed next.
 
 ## Tester bundle (single download)
 

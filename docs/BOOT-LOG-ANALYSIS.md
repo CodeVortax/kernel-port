@@ -101,11 +101,11 @@ version string or matching build provenance.
 - The earlier live Q1 dump (`lcd_id=ID23`, `lcd_ft8057p_s_ld_mipi_hd`,
   `rfboard.id=1`, `slot_suffix=_b`) differs from this unit (`rfboard.id=2`,
   `slot_suffix=_a`), so the two dumps probably come from two different C51
-  hardware units.  The fork already has
-  `drivers/gpu/drm/panel/panel-chipone-icnl9916-720x1600.c`
-  (`chipone,icnl9916-720x1600-panel`,
-  `CONFIG_DRM_PANEL_CHIPONE_ICNL9916_720_1600`), while our board DTS/config
-  use FT8057P-S.
+  hardware units.  Our board DTS/config use FT8057P-S; branch
+  `rmx3830/linux-7.1` has no ICNL9916C DRM panel driver yet
+  (`git cat-file -e` finds no `panel-chipone-icnl9916*` file). The vendor
+  5.15 tree has the INX init sequence in
+  `arch/arm64/boot/dts/sprd/lcd/lcd_icnl9916c_inx_mipi_hd.dtsi`.
 
 ### LK `/memory` fixup and malformed-DTB rejection
 
@@ -131,3 +131,104 @@ version string or matching build provenance.
   63-label `__fixups__` set, so the symbol gate still matches.
 - No `U-Boot`, `bootflow`, `extlinux` or `Linux version 7.` lines exist in
   this log: step B was not exercised and no 7.1 kernel output was captured.
+
+## Step-B log (`step-B-uboot-log.txt`, 2026-12-19 18:08)
+
+Source: `/storage/emulated/0/Download/Telegram/step-B-uboot-log.txt`
+(14,070,673 B, 252,144 lines; sibling `step-B-uboot_log.bin` is a 16 MiB
+zero-padded raw storage image with LF endings, while the `.txt` is the CRLF
+text conversion). This is LK's stored boot log, not a UART capture: it has
+266 LK sections and contains no U-Boot or Linux console output.
+
+Verified from the 18:08 cycle (unit 2: `lcd_id=ID41`,
+`lcd_icnl9916c_inx_mipi_hd`, `rfboard.id=2`, slot `_a`):
+
+- At `2026-12-19_18-08-13` LK loaded header-v4 `boot_a` with
+  `bootimage: generic kernel size is 436984` and
+  `generic ramdisk size is 4096`, then logged
+  `[start_linux] start linux at PC:0x80080000, dt_addr:0x9df00000`.
+  Those payload sizes match the `step-B-chainload-boot.zip` asset
+  `boot_a.img` (kernel 436,984 B = `u-boot.bin`; 4,096 B dummy initramfs).
+  **LK successfully started the U-Boot chainload image** (Q47 partial).
+- The log still has zero `U-Boot`, `bootflow`, `extlinux` and
+  `Linux version 7.` strings. Because this is LK storage, the absence of
+  U-Boot/kernel output here neither proves nor disproves that U-Boot found
+  the SD payload or loaded the 7.1 kernel.
+- The next recorded boot is `2026-12-19_18-10-00` (~107 s later). It enters
+  `AUTODLOADER_REBOOT` / USB download mode, writes the full `vendor_boot_a`
+  image (`0x6400000` = 104,857,600 B), and reboots; the log ends during that
+  reboot. This is a flash/restore event, not a boot result.
+- All 8 minidump `Linux version` lines are 5.15.211 GrayRavens builds. There
+  is no 7.1 version string and no pstore data. The reported visual artifact
+  (a screen photo described as a graphical glitch, not text) therefore cannot
+  be attributed to the 7.1 kernel from this log alone.
+- Unit 2 slot-A stock image sizes logged repeatedly are `boot` kernel
+  44,050,944 B and `vendor_boot` ramdisk 36,175,139 B / vendor dt 135,107 B.
+  These differ from the unit-1 `~/bo` stock dump (49,789,440 B;
+  36,140,521 B / 134,831 B); take a fresh unit-2 backup before assuming the
+  unit-1 stock images are byte-identical.
+
+To resolve the artifact: the tester clarified (2026-12-19) that the artifact
+photo came from **Step C** (our 7.1 kernel), slot A, and that he has only run
+C. The 18:08 Step-B chainload cycle in this file is therefore not the artifact
+run, and this LK log contains no 7.1 kernel output or pstore data.
+
+However, the photo shows the LK Android splash at the bottom with dense,
+garbled text-like bands across the top third, which is also what a broken
+U-Boot framebuffer console drawing over the untouched LK splash would look
+like. Because the supplied log is a Step-B chainload (`boot_a` kernel
+436,984 B), confirm the flashed file before attributing the photo to C:
+`boot_a.img` is 446,464 B, while the Step-C `boot.img` is 67,108,864 B
+(kernel 13,146,624 B). Diagnosing C needs the exact image hashes, a fresh LK
+log from that C boot, and `/sys/fs/pstore/*` after the artifact/reset, plus a
+screen description (static noise, bands, partial logo, readable text, etc.).
+
+## Step-C log (`step-C-uboot-log.txt`, 2026-12-19 20:11)
+
+Source: `/storage/emulated/0/Download/Telegram/step-C-uboot-log.txt`
+(14,136,306 B, 253,051 lines; sibling `step-C-uboot_log.bin` is the 16 MiB
+zero-padded raw storage image). Like the Step-B file it is LK's stored log,
+not a kernel/UART capture: 266 LK sections, zero `U-Boot`, `bootflow`,
+`extlinux` or `Linux version 7.` lines.
+
+Verified from the C cycle:
+
+- Unit 2 again: `lcd_id=ID41`, `lcd_name=lcd_icnl9916c_inx_mipi_hd`,
+  `rfboard.id=2`, slot `_a`.
+- At `2026-12-19_20-11-27` LK loaded header-v4 `boot_a` with
+  `generic kernel size is 13146624`, `generic ramdisk size is zero`, and
+  `vendor_boot` ramdisk 36,140,521 B / vendor dt 65,885 B, then logged
+  `[start_linux] start linux at PC:0x80080000, dt_addr:0x9df00000`.
+  These are exactly the final `c51-test-bundle-20261219`
+  `step-C-kernel-test.zip` sizes; local payload hashes are
+  `f16fdcee8d16e1e864b8d3de9e4561b28a27beaeb073d32b378b130731adc76f`
+  (kernel) and
+  `0a398eca1bfc7b5977c9704b3925095222b8e2c051c3d3900824905ea095635e`
+  (vendor DTB). **Step C was loaded and started on hardware.**
+- The preceding 20:10:42 cycle loaded the stock 44,050,944 B kernel; the
+  20:11:24 LK entry reports a pending hardware-watchdog reset
+  (`raw rst_mode is 2040`, `rst_mode==40`, `hw watchdog rst int pending`)
+  before C is loaded.
+- After C `start_linux` the next LK record has RTC `1970-01-01`, `hw_rst_mode==80`,
+  `raw reg_rst_mode is 0` and no watchdog pending. The log is a circular
+  store that then wraps into older records, so this cannot establish C's
+  reset cause. There is no 7.1 kernel output or pstore record in the file.
+- At `20:16:11` a download-mode boot wrote slot-B `boot_b`, `dtbo_b`,
+  `vbmeta_b` and `vendor_boot_b` and rebooted. This should be confirmed as a
+  stock restore; vbmeta must not be modified or disabled.
+
+The photo (LK Android splash at the bottom, garbled text-like bands at the
+top) is consistent with the 7.1 kernel's early display path, but the LK log
+ends at the kernel handoff. The missing evidence is the COM5/UART capture or
+`/sys/fs/pstore/*` from the C run; without it the artifact cannot be assigned
+to a specific driver.
+
+Follow-up (tester, 2026-12-19): repeated Step C with COM5 already open before
+the reboot (`921600 8N1`, no flow control), kept recording through the reboot
+and for about a minute afterwards, and received **0 bytes**. After restoring
+the previous partitions and booting Android, `/sys/fs/pstore` was empty (no
+`console-ramoops-0` or `dmesg-ramoops-0`). This is still no kernel console:
+an empty pstore after Android has booted cannot distinguish an early kernel
+hang from Android clearing/moving the records. Read pstore before Android
+init (e.g. TWRP), or search Android's dropbox/ramdump storage, and confirm
+what COM5 actually is before treating it as the C51 UART.
