@@ -101,9 +101,12 @@ git sparse-checkout disable
   merged DTB differences and the per-DTB/per-minidump boot-log findings
 - `docs/FIRMWARE-MANIFEST.md` — firmware/vendor-module inventory, verified vs
   assumed paths, and extractor/initramfs usage
+- `docs/PSTORE-DIAG.md` — diagnostic vendor_boot that copies pstore to
+  `/metadata` before Android init
 - `scripts/` — upstream sync/build helpers plus the image packer
   (`pack-fork-images.sh`; host or Termux with `scripts/tools/mkbootimg.py`),
-  the stock-compatible DTBO wrapper (`mkdtbo.py`) and the local/public-API
+  the pstore diagnostic repacker (`make-pstore-diag-vendor-boot.sh`), the
+  stock-compatible DTBO wrapper (`mkdtbo.py`) and the local/public-API
   research helper (`research.py`; see `scripts/tools/README.md` and
   `docs/RESEARCH-GPU.md`)
 
