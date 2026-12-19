@@ -73,3 +73,61 @@ dated 2026-12-18.  Rows 5-8 are recent, but the version string still says
 5.15.211, so they are not evidence that our Linux 7.1 kernel crashed.  They may
 be another tester kernel; do not attribute them to this package without a 7.1
 version string or matching build provenance.
+
+## Second-pass findings (2026-12-19)
+
+### Watchdog reset evidenced at every boot start
+
+- Every boot cmdline contains `sprdboot.wdten=e551`; LK logs
+  `wdt was enabled by miscdata` 134 times.  `dswdt` is enabled in 30 boots and
+  disabled in 104.
+- LK stops the watchdog only in recovery/fastboot (`Watch Dog Trace:
+  WDG_TimerStop`, 39×).
+- All **190/190** `jump to kernel` events are followed on the next boot by:
+  `hw watchdog int raw status 0x8` (161×, `SPRD_WDT_RST_RAW_BIT`),
+  `hw watchdog rst int pending` (237×), `rst_mode=0x1b` (27,
+  `(27)-(abnormal mode)`) and `Boot failure triggered by reboot` (159×).
+- Therefore the bootloader-enabled hardware watchdog is what resets the phone
+  after LK jumps; Linux has no `sprd_wdt` driver (`CONFIG_SPRD_WATCHDOG` is
+  not set).  The exact timeout programmed by LK/miscdata is not printed; the
+  DT says 12 s.
+
+### Panel identity of the log unit
+
+- All 64 bootarg instances: `lcd_id=ID41 lcd_name=lcd_icnl9916c_inx_mipi_hd
+  lcd_size=1600x720 logo_bpix=24`.
+- LK sprdfb probe: `lcd_icnl9916c_inx_mipi_hd read id success`; the `ld_hjc`
+  and `hjc_cd` variants fail read-id (`attach panel … failed, try next` 126×).
+- The earlier live Q1 dump (`lcd_id=ID23`, `lcd_ft8057p_s_ld_mipi_hd`,
+  `rfboard.id=1`, `slot_suffix=_b`) differs from this unit (`rfboard.id=2`,
+  `slot_suffix=_a`), so the two dumps probably come from two different C51
+  hardware units.  The fork already has
+  `drivers/gpu/drm/panel/panel-chipone-icnl9916-720x1600.c`
+  (`chipone,icnl9916-720x1600-panel`,
+  `CONFIG_DRM_PANEL_CHIPONE_ICNL9916_720_1600`), while our board DTS/config
+  use FT8057P-S.
+
+### LK `/memory` fixup and malformed-DTB rejection
+
+- Valid stock-DTB boots log `/memory nodeoffset = 156108, ddr_base:
+  0x80000000, ddr_size: 0xfffff000` (and `androidboot.ddr_size=4096M`), so LK
+  does locate and fix up `/memory` when the FDT is valid; failed-overlay boots
+  log `nodeoffset = -9`.
+- The two `0xc175` (49,525 B) DTB loads are an earlier DTB missing the root
+  `sprd,sc-id`: `Property sprd,sc-id is not formatted correctly` → `No
+  matching DTB could be found` → `load dt error!` → `panic (caller 0x9defffff):
+  kernel_dtb_parse thread is error` → LK register dump (`elr 0x0`).  They are
+  rejected-DTB panics, not successful boots.
+
+### Other log facts
+
+- `setup log index fail!` also occurs in a valid stock-DTB boot, so it is
+  benign and not part of the FDT failure chain.
+- `lcd_base` is `0x9caa8000` in normal boot (matches our framebuffer region);
+  `0x9cf0d000` appears with `sprdboot.mode=fastboot`; `0` appears early.
+- The device applies Hulk dtbo entry `0x410000` at offset `0x246e03`,
+  `size=0x17607` (95,751 B, 64×) while our local `work/hulk.dtbo` is 94,965 B.
+  All five extracted `overlay-*-id4259840-rev0.dtb` files have the identical
+  63-label `__fixups__` set, so the symbol gate still matches.
+- No `U-Boot`, `bootflow`, `extlinux` or `Linux version 7.` lines exist in
+  this log: step B was not exercised and no 7.1 kernel output was captured.

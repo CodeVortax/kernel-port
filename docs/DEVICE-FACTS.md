@@ -402,6 +402,47 @@ Source DTSI: `vendor-kernel-5.15/arch/arm64/boot/dts/sprd/lcd/lcd_ft8057p_s_ld_m
 `reset-on-sequence = <1 5>, <0 5>, <1 30>`, `width-mm = 0x47`, `height-mm = 0x9C`,
 `power-i2c-val = [12 12 43]`.
 
+**Unit variance (verified from the tester log, 2026-12-19):** the log unit reports
+`lcd_id=ID41 lcd_name=lcd_icnl9916c_inx_mipi_hd lcd_size=1600x720 logo_bpix=24`
+in all 64 bootargs, and LK's sprdfb probe succeeds on
+`lcd_icnl9916c_inx_mipi_hd` (`ld_hjc`/`hjc_cd` read-id fail).  The log also has
+`rfboard.id=2`, `sprdboot.slot_suffix=_a` where the Q1 live dump had
+`rfboard.id=1`, `slot_suffix=_b` — so C51 hardware ships with at least two panel
+variants (FocalTech FT8057P-S / `ID23` and ChipOne ICNL9916C INX / `ID41`).
+The fork already carries
+`drivers/gpu/drm/panel/panel-chipone-icnl9916-720x1600.c`
+(`chipone,icnl9916-720x1600-panel`,
+`CONFIG_DRM_PANEL_CHIPONE_ICNL9916_720_1600`); the current board DTS uses the
+FT8057P-S node.  The vendor Hulk overlay includes five panel DTSIs
+(`icnl9916c_hjc_cd`, `icnl9916c_ld_hjc`, `icnl9916c_inx`, `ft8057p_ld`,
+`ft8057p_s_ld`).
+
+### Bootloader watchdog and `/memory` fixup (verified from the tester log)
+
+- LK boots with `sprdboot.wdten=e551` in the cmdline and logs `wdt was enabled
+  by miscdata`; it does not stop the hardware watchdog on a normal boot (only
+  `Watch Dog Trace: WDG_TimerStop` in recovery/fastboot).
+- After every one of the 190 `jump to kernel` events in the log the next boot
+  reports `hw watchdog int raw status 0x8` (`SPRD_WDT_RST_RAW_BIT`) /
+  `hw watchdog rst int pending` and `rst_mode=0x1b` (`(27)-(abnormal mode)`):
+  the hardware watchdog is what resets the phone after the bootloader jumps.
+- The kernel has no driver for it: `CONFIG_SPRD_WATCHDOG` is absent from the
+  arm64 defconfig and `ums9230-hulk.fragment`.  The fork's
+  `drivers/watchdog/sprd_wdt.c` matches `sprd,sp9860-wdt`; the fork
+  `ums9230.dtsi` has `watchdog@644e0000` (`timeout-sec = <12>`, same as stock
+  `0x0c`).  Its probe does **not** set `WDOG_HW_RUNNING`, so the watchdog core
+  will not ping an already-running bootloader WDT just from enabling the config.
+- In valid-FDT boots LK logs `/memory nodeoffset = 156108, ddr_base:
+  0x80000000, ddr_size: 0xfffff000` and `androidboot.ddr_size=4096M`: LK does
+  find and fix up `/memory` when the FDT is valid (invalid-FDT boots log
+  `nodeoffset = -9`).
+- Normal-boot `lcd_base` is `0x9caa8000` (matches our framebuffer region);
+  `0x9cf0d000` appears with `sprdboot.mode=fastboot`.
+- The Hulk dtbo entry actually applied in the log is `entry id 0x410000`,
+  offset `0x246e03`, `size=0x17607` (95,751 B); our extracted
+  `work/hulk.dtbo` is 94,965 B, but all five extracted `id4259840` revisions
+  have the same 63-label `__fixups__` set.
+
 ### Touch (live identity, verified 2026-12-14)
 
 SPI3 (`spi@20150000`) has one child at `reg = <0>`, `spi-max-frequency = <0x927c00>`

@@ -47,6 +47,7 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F18 | GPU/PM-domain overlay enablement | **WIP** | `ums9230-hulk.fragment` adds `CONFIG_DRM_PANFROST=y`, `CONFIG_SPRD_PM_DOMAINS=y`, `CONFIG_PM_DEVFREQ=y`, `CONFIG_PM_OPP=y`; Hulk DTS enables `&gpu { mali-supply = <&vddgpu>; status = "okay"; };` with no invented OPP table; no hardware probe yet (Q33/Q44) |
 | F19 | Firmware/blob manifest + extractor | **DONE** | `firmware/manifest.json` records WCN/GNSS/Hulk INI live pulls, FT8057P-S HK/LT firmware + test INIs, and 8 vendor 5.15 `.ko` inventory entries with sizes/sha256/verified-vs-assumed paths; `scripts/extract-firmware.py` verifies size+sha256, writes `/lib/firmware` and deterministic newc+gzip initramfs, skips non-installable vendor modules; `docs/FIRMWARE-MANIFEST.md`; no blobs committed |
 | F20 | LK `/dtbo` overlay DTB compatibility | **DONE (static)** | `dtc -@` plus 63 overlay labels/phandles; stock overlay merges with `fdtoverlay` rc 0; overlay edits isolated in stubs, WCN overlay node disabled, mainline WCN/battery nodes separate; `check-hulk-dtb.py` CI/pack gate; hardware boot still Q47 |
+| F21 | Second-pass boot-log findings | **DONE (analysis)** | Tester unit reports `lcd_id=ID41 lcd_name=lcd_icnl9916c_inx_mipi_hd` (not FT8057P-S); HW watchdog reset confirmed pending after 190/190 `jump to kernel`; LK does patch `/memory`; `0xc175` = malformed `sprd,sc-id` DTB rejection. Panel + WDT driver changes not yet built |
 
 ---
 
@@ -80,6 +81,90 @@ evidence changes.
 | Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
 | Modem / camera / WiFi / GPU | 17 | **WIP** | The C51's WCN is **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`): live `sprd-marlin3` node uses `sdhci-name = <&sdio1>` with `sprd,sc2355-sdio-wifi` child and live `sdio1` is `sdio_wifi`; `sdio3` is eMMC. The earlier integrated-Marlin/SIPC claim came from the wrong dtbo entry (UIS7863 entry 0) and is retracted. `unisoc_wcn_boot` now includes the stage-2 polled SDIO transport (FBR sysaddr, func1 upload, reset release, CALI/ready), CI-green in run `49798598547`, plus default-off `gnss_readback`, `gnss_upload`/`gnss_start` and `pub_int_en0` AON pre-start mask gates; its DTS node and `sdio1` remain disabled; later commits have no hardware test yet. Vendor SDIO transport and the essential `0xf0f0f0f1 -> 0xf0f0f0f2 -> 0xf0f0f0ff` cali/ready handshake are verified against source and firmware; firmware delay/Q40 role are now resolved. GNSS firmware literal `0xabf4c` ↔ system `0x40aabf4c` confirms the DRAM window mapping, while zero-gap/tail writes (Q32) still need hardware. Camera/modem/ISP unstarted; 5.15 GKI modules cannot load on 7.1. |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
+
+---
+
+## 2026-12-19 — session 37: second-pass log review (panel variant, WDT, Q7/Q51)
+
+**State:** User asked for another look at the same
+`/storage/emulated/0/Download/Telegram/uboot-log.txt` (sha256 `a267f1d3…`,
+identical to `work/uboot-log.txt`, 251,422 lines).  No device access, no
+flashing, no rebuild, nothing published.  Three open questions answered and
+one panel mismatch found.
+
+### New findings (verified from the log and source)
+
+- **Q51 answered:** the two `0xc175` (49,525 B) DTB loads are an earlier DTB
+  whose root `sprd,sc-id` was malformed: LK logs `Property sprd,sc-id is not
+  formatted correctly` → `No matching DTB could be found` → `load dt error!`
+  → `panic (caller …): kernel_dtb_parse thread is error` → LK register dump
+  (`elr 0x0`).  They are rejected-DTB panics, not successful boots.
+- **Q7 answered:** in valid-DTB boots LK logs `/memory nodeoffset = 156108,
+  ddr_base: 0x80000000, ddr_size: 0xfffff000` (plus
+  `androidboot.ddr_size=4096M`), so LK does find and fix up `/memory` when
+  the FDT is valid (failing boots show `nodeoffset = -9`).  The
+  `no auto memory region, no need fixup memory region` line is about the
+  base-DTB memory-region step and appears before the dtbo merge.
+- **Q52 evidence (watchdog reset now proven, cause of ~5 min reset still to
+  measure):** every boot cmdline carries `sprdboot.wdten=e551`; LK logs `wdt
+  was enabled by miscdata` 134×; LK stops the WDT only in recovery/fastboot
+  (`Watch Dog Trace: WDG_TimerStop`).  All **190/190** `jump to kernel`
+  events are followed on the next boot by `hw watchdog int raw status 0x8`
+  (161×, = `SPRD_WDT_RST_RAW_BIT`) / `hw watchdog rst int pending`,
+  `rst_mode=0x1b` (27, `(27)-(abnormal mode)`) and `Boot failure triggered by
+  reboot`.  So the phone is reset by the hardware watchdog after LK jumps.
+  Our kernel has no watchdog driver for it: `CONFIG_SPRD_WATCHDOG` is not in
+  the arm64 defconfig or `ums9230-hulk.fragment`; the fork's
+  `drivers/watchdog/sprd_wdt.c` matches `sprd,sp9860-wdt` and the fork dtsi
+  has `watchdog@644e0000` with `timeout-sec = <12>` (stock `0x0c`).
+  Important: enabling the driver alone is **not** enough — `sprd_wdt_probe()`
+  never sets `WDOG_HW_RUNNING`, and the watchdog core only pings a
+  boot-enabled WDT when `watchdog_hw_running()` is true (the
+  `WATCHDOG_HANDLE_BOOT_ENABLED` default-y path is gated on that bit).  A
+  small probe patch (detect `SPRD_WDT_CNT_EN_BIT` and set `WDOG_HW_RUNNING`,
+  or stop it explicitly) is needed; exact LK/miscdata timeout vs the DT's 12 s
+  is still unknown.
+- **Panel mismatch (new, Q53):** every one of the 64 bootarg instances in
+  this log reports `lcd_id=ID41 lcd_name=lcd_icnl9916c_inx_mipi_hd
+  lcd_size=1600x720 logo_bpix=24`, and LK's sprdfb probe logs
+  `lcd_icnl9916c_inx_mipi_hd read id success` (the `ld_hjc` and `hjc_cd`
+  variants fail read-id).  The live device dump behind Q1
+  (`lcd_id=ID23`, `lcd_ft8057p_s_ld_mipi_hd`, `rfboard.id=1`,
+  `slot_suffix=_b`) does not match this log unit (`rfboard.id=2`,
+  `slot_suffix=_a`) — likely two different C51 hardware units.  Our board DTS
+  panel node is `focaltech,ft8057p-s-720x1600-panel` and the fragment only
+  enables `CONFIG_DRM_PANEL_FOCALTECH_FT8057P_S_720_1600`; the fork already
+  carries `panel-chipone-icnl9916-720x1600.c` (`chipone,icnl9916-720x1600-panel`,
+  `CONFIG_DRM_PANEL_CHIPONE_ICNL9916_720_1600`).  The tester unit will not
+  bring up the panel with the current DTB/config.
+- **Overlay revision:** the device applies `entry id 0x410000, offset
+  0x246e03, size 0x17607` (95,751 B, 64×), larger than the 94,965 B extract
+  in `work/hulk.dtbo`.  All five extracted `id4259840` revisions have the
+  identical 63-label `__fixups__` set, so the symbol gate still matches; the
+  newer size is recorded as residual risk (Q55).
+- **Misc:** `setup log index fail!` also appears in a valid stock-DTB boot
+  (benign, not part of the FDT failure chain).  Normal-boot `lcd_base` is
+  `0x9caa8000` (matches our framebuffer region); `0x9cf0d000` appears with
+  `sprdboot.mode=fastboot`, `0` early.  There are zero `U-Boot`/`bootflow`/
+  `extlinux` lines and zero `Linux version 7.` lines in this log (only the
+  5.15 minidump headers): step B was not exercised and no 7.1 kernel output
+  was ever captured.
+
+### Checks run
+
+- `sha256sum`, `grep -c`, `sed` context reads, `fdtget -p /__fixups__` on all
+  five `overlay-*-id4259840-rev0.dtb` extracts plus `work/hulk.dtbo`;
+  `git -C fork-base-src show` on `sprd_wdt.c`, watchdog Kconfig/core,
+  `panel-chipone-icnl9916-720x1600.c`; `git ls-tree` panel drivers.
+
+### Next (not built)
+
+- Switch the board DTS panel compatible to `chipone,icnl9916-720x1600-panel`
+  and enable `CONFIG_DRM_PANEL_CHIPONE_ICNL9916_720_1600` (or keep both DTBs),
+  after confirming with the tester which `lcd_id` the unit under test reports.
+- Add the watchdog driver config plus the probe `WDOG_HW_RUNNING` fix so the
+  kernel pings the bootloader-enabled WDT; keep `Q52` timeout open until a
+  boot log with earlycon shows the reset is gone.
 
 ---
 
@@ -2290,13 +2375,13 @@ nothing is journalled before a panic, even though the script had truncated and r
 
 | # | Question | Blocks |
 |---|---|---|
-| ~~Q1~~ | ~~Which panel?~~ **ANSWERED: `lcd_ft8057p_s_ld_mipi_hd`** (FT8057P-S, 720×1600, 4 lane, 168 MHz, 90 fps; `lcd_id=ID23`) | — |
+| ~~Q1~~ | ~~Which panel?~~ **ANSWERED for unit 1 (RF board 1): `lcd_ft8057p_s_ld_mipi_hd`** (FT8057P-S, 720×1600, 4 lane, 168 MHz, 90 fps; `lcd_id=ID23`). **Tester log unit (RF board 2): `lcd_icnl9916c_inx_mipi_hd` (`lcd_id=ID41`)** — see Q53 | — |
 | ~~Q2~~ | ~~Bootloader unlocked?~~ **ANSWERED: yes** — `verifiedbootstate=orange`, `flash.locked=0`, `veritymode=disabled` | — |
 | ~~Q3~~ | ~~eMMC or UFS?~~ **ANSWERED: eMMC** (`mmcblk0`, `sdhci-sprd`, no `drivers/ufs`) | — |
 | ~~Q4~~ | ~~RAM size?~~ **ANSWERED: 4 GB** (`MemTotal` 3,851,880 kB) | — |
 | ~~Q6~~ | ~~What does `/proc/device-tree/memory@80000000/reg` say on the live device?~~ **ANSWERED: `<0x0 0x80000000 0x0 0xfffff000>`** — 4 GiB at `0x80000000`, top 4 KiB excluded. The stock DT's 8 GB is nominal; the bootloader trims it. DTS patched to match. | — |
 | Q5 | Root allows `dmesg`/`lsmod`/`/proc/cmdline`, but **`debugfs` is unmounted** and the **dmesg ring has wrapped** (19 h uptime). Remaining: actual `clk_summary` / `regulator_summary` contents. | M2b validation — `scripts/collect-device-facts.sh` v2 mounts debugfs; needs one more user run |
-| Q7 | Does the bootloader patch our 7.1 DTS `/memory` node, or only the stock one? (Determines whether the DTS value matters at all on real hardware.) | M3 — only answerable by booting |
+| ~~Q7~~ | ~~Does the bootloader patch our 7.1 DTS `/memory` node, or only the stock one?~~ **ANSWERED (2026-12-19 log):** in valid-DTB boots LK logs `/memory nodeoffset = 156108, ddr_base: 0x80000000, ddr_size: 0xfffff000` and `androidboot.ddr_size=4096M`; failing-FDT boots log `nodeoffset = -9`. LK does find/fix up `/memory` when the FDT is valid; whether it rewrites our 7.1 node is still to confirm on hardware once the DTB is valid | — |
 | ~~Q8~~ | ~~Why did the phone reboot?~~ **ANSWERED: it was the collector script.** `/sys/kernel/debug/clk/clk_summary` → `_regmap_bus_reg_read` → **Asynchronous SError panic** on a powered-off clock block. `regulator_summary` is the same hazard. Both are now opt-in (`--dump-clocks`), and the default run is panic-free (verified). | — |
 | Q9 | Which clock block is powered off and aborts on read? (The panic gives `pc`/`lr` but not the clock name.) Determines which blocks our 7.1 clock driver must gate. | M2b/M3 — needs a bisected `clk_summary` per subtree, best done in a scratch boot, not on the daily phone |
 | Q10 | Does the FT8057P-S panel driver bring up the panel and show the DRM fbdev console? | Panel preview `49107203449`; user flash/report |
@@ -2340,8 +2425,11 @@ nothing is journalled before a panic, even though the script had truncated and r
 | ~~Q48~~ | ~~What caused the 2026-12-17 WCN readback test EL2 abort at PC `0x0` after `vbmeta_a: VERIFICATION_DISABLED`?~~ **EXPLAINED (2026-12-18):** the tester's `vbmeta_a` flag edit triggered a stock-LK AVB NULL function-pointer call (`blr x3`, `x3=0`, EL2 PC 0x0, ESR 0x8600000d; 5 occurrences); device is unlocked and LK logs `Device Status is unlock, skip boot image verify`, so no vbmeta edit is needed. Separate bug: without the vbmeta edit, LK rejected our old vendor_boot DTB because root `sprd,sc-id` was missing (`Property sprd,sc-id is not formatted correctly` / `No matching DTB could be found` / kernel_dtb_parse panic, 34 times). Overlay now carries stock string `ums9230 1000 1000`; CI checks it. | Leave vbmeta untouched; retest failure ladder in `docs/TESTING.md` (Q47 chainload hardware still open) |
 | Q49 | Are the stock C51 touch firmware/test INI files really at `/vendor/firmware/focaltech_ts_fw_ft8057p_ld_hk.bin` and `FT8057P_Latte_*.ini`? | Need read-only pull/list of `/vendor/firmware` from the phone; vendor source confirms the filenames and HK variant, but stock device path is inferred from `request_firmware()` and `firmware_class.path` |
 | Q50 | Where does the vendor stack request/use `bt_configure_rf_hulk.ini`? | Live `/odm/firmware` path and content hash are verified, but no request site was found in the available vendor source; needs vendor/source search or runtime `strace`/log |
-| Q51 | What are the two `0xc175` (49,525 B) DTB loads that show no nearby overlay error in the concatenated log? | Boot-log analysis; log fragments are truncated, so this cannot be classified as a successful boot without a fresh full log |
-| Q52 | Does the watchdog enabled by the bootloader (`wdt was enabled by miscdata`, `dswdt was enabled by miscdata`) reset the phone when Linux boots without `CONFIG_SPRD_WATCHDOG` or a PMIC watchdog driver? | Early-reset diagnosis; `CONFIG_SPRD_WATCHDOG` is unset in defconfig/fragment and no PMIC watchdog driver match was found, but watchdog reset remains an assumption until a valid-DTB boot with earlycon/pstore is captured |
+| ~~Q51~~ | ~~What are the two `0xc175` (49,525 B) DTB loads that show no nearby overlay error?~~ **ANSWERED (2026-12-19):** earlier DTB with malformed root `sprd,sc-id`; LK logs `Property sprd,sc-id is not formatted correctly` / `No matching DTB could be found` / `load dt error!` / `panic … kernel_dtb_parse thread is error` (elr 0x0). Rejected-DTB panics, not successful boots | — |
+| ~~Q52~~ | ~~Does the bootloader-enabled watchdog reset the phone on Linux boot without `CONFIG_SPRD_WATCHDOG`?~~ **ANSWERED (evidence, 2026-12-19):** `sprdboot.wdten=e551` and `wdt was enabled by miscdata` in every boot; 190/190 `jump to kernel` events are followed by `hw watchdog int raw status 0x8` / `hw watchdog rst int pending` / `rst_mode=0x1b` (27 abnormal). Kernel has no driver; enabling `CONFIG_SPRD_WATCHDOG` alone is not enough because `sprd_wdt_probe()` never sets `WDOG_HW_RUNNING` | Exact timeout/observed delay still to measure after the driver+probe fix |
+| Q53 | Confirm the unit under test: log unit reports `lcd_id=ID41 lcd_name=lcd_icnl9916c_inx_mipi_hd`, `rfboard.id=2`, slot `_a`; the earlier Q1 dump was `lcd_id=ID23` FT8057P-S, `rfboard.id=1`, slot `_b` | Panel DTS/config choice for the tester package: switch to `chipone,icnl9916-720x1600-panel` + `CONFIG_DRM_PANEL_CHIPONE_ICNL9916_720_1600`, or ship both DTBs; ask tester to confirm `/proc/cmdline` |
+| Q54 | What watchdog timeout does LK program from miscdata (`timeout-sec` in DT is 12 s, stock also 12 s; observed reset interval not measured from this log) | Watchdog timeout / reset-delay expectations once the driver keeps it alive |
+| Q55 | The device applies Hulk dtbo entry `0x410000` at offset `0x246e03`, size `0x17607` (95,751 B), larger than our 94,965 B extract. All five extracted `id4259840` revisions share the same 63 fixup labels; unknown whether the 95,751 B revision adds child nodes/properties | Residual overlay-compat risk; verify against a fresh `/dtbo` dump if the fixed DTB still logs FDT overlay errors |
 
 Resolve Q5 (clock rates) and Q8 (reboot cause) with `scripts/collect-device-facts.sh`; Q7
 needs an actual boot of the 7.1 kernel.
