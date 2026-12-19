@@ -25,6 +25,10 @@ CONFIG_PINCTRL=y
 CONFIG_PINCTRL_SPRD=y
 CONFIG_PINCTRL_SPRD_UMS9230=y
 CONFIG_GPIO_SPRD=y
+# AP EIC (eic_sync/eic_async) GPIO blocks.  The C51 SD-card detect line is
+# <&eic_sync 35 GPIO_ACTIVE_HIGH> on sdio0, so this driver must be built in or
+# the MMC controller defers probe forever on the cd-gpios lookup.
+CONFIG_GPIO_EIC_SPRD=y
 CONFIG_I2C=y
 CONFIG_I2C_SPRD=y
 CONFIG_SPI_SPRD=y

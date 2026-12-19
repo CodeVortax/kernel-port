@@ -114,6 +114,44 @@ Jolla C2 wiki feature status (for context, not C51 facts):
   disable secure-boot restrictions so other processors (modem) can boot.  That
   is Reeder/Jolla-C2 signed firmware; **do not flash it on the C51**.
 
+## Local Nura repo audit (`~/nura-realme-c51`, 2026-12-19)
+
+Repo: `CodeVortax/nura-realme-c51` @ `12bd5e7` (548 KB: docs, pmaports
+skeleton, tools).  It predates this port and takes the opposite approach:
+boot the **stock 5.15 vendor kernel** and load the vendor `.ko` files from
+the stock `vendor_boot` ramdisk via a Nura `init_boot`; nothing has booted,
+and it patches vbmeta (`flags=3`), which this project must not do.  Still
+useful:
+
+- **In-tree driver checklist.** `pmaports/.../modules-initfs` records the
+  stock load order: `clk-sprd`, `ums9230-clk`, `spi-sprd-adi`,
+  `sprd-pmic-spi`, `sc2730-regulator`, `gpio-sprd`, `gpio-eic-sprd`,
+  `sdhci-sprd`, `mmc_hsq`, `mmc_swcq`, `sprd-bc1p2`, `sprd_usbpinmux`,
+  `phy-sprd-commonphy`, `phy-sprd-qogirl6`, `musb_hdrc`, `musb_sprd`.
+  Mainline equivalents exist for clock/ADI/PMIC/regulator/GPIO/SDHCI/
+  MUSB/PHY; there is **no** mainline `sprd-bc1p2`, `sprd_usbpinmux`,
+  `phy-sprd-commonphy` or `phy-sprd-qogirl6` (USB PHY is `phy-sprd-usb2`);
+  `MMC_HSQ` is selected by `MMC_SDHCI_SPRD`; `mmc_swcq` is vendor-only.
+- **Found gap:** `gpio-eic-sprd` is required by the new C51 sdio0
+  `cd-gpios = <&eic_sync 35 ...>`; `CONFIG_GPIO_EIC_SPRD` was missing from
+  `ums9230-hulk.fragment` and is now added.  (The PMIC EIC config
+  `CONFIG_GPIO_PMIC_EIC_SPRD` was already there for the FGU.)
+- **Boot facts corroborated:** header-v4 offsets (kernel `0x8000`, ramdisk
+  `0x5400000`, tags `0x100`, DTB `0x1f00000`), `init_boot` 8 MB,
+  vendor ramdisk ~36 MB, stock kernel `5.15.189-android13-8`, A/B BCAB
+  block at `misc`+2048 (A prio 14/tries 1, B prio 15/tries 1/successful 1,
+  booted B), bootloader unlocked/orange.  These are Nura's read-only
+  observations, not re-verified here; our `docs/DEVICE-FACTS.md` already
+  has the image/offset facts.
+- **Initramfs idea (later):** `tools/initramfs/init` starts USB NCM +
+  telnet on `172.16.42.1` and pings `/dev/watchdog`; could become a
+  userspace milestone once our kernel boots, but it assumes the vendor
+  module set and a stock-kernel cmdline.
+- **Do not reuse:** `tools/build-init-boot.sh` patches vbmeta
+  (`flags=3`); `tools/nura-slot.sh` writes the `misc` BCAB block and
+  switches slots.  Our workflow stays fastboot-only, vbmeta untouched,
+  tester-driven.
+
 ## Relation to the 2026-12-17 WCN readback failure
 
 The tester's second attempt hit `vbmeta_a: VERIFICATION_DISABLED` followed by

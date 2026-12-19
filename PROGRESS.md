@@ -85,6 +85,33 @@ evidence changes.
 
 ---
 
+## 2026-12-19 — session 40: local Nura repo audit + AP EIC config fix
+
+**State:** User pointed at `~/nura-realme-c51` (`CodeVortax/nura-realme-c51`
+@ `12bd5e7`), a pre-existing vendor-5.15 Nura skeleton.  Audited it; no
+device access, no flash, no build.  It takes the opposite approach (stock
+5.15 kernel + vendor `.ko`s + `init_boot` + patched vbmeta) and nothing has
+booted.  Adopted its vendor module load order as an in-tree checklist and
+found a real gap from session 38: the new sdio0
+`cd-gpios = <&eic_sync 35 ...>` needs `CONFIG_GPIO_EIC_SPRD`, which the
+fragment did not enable.  Added it.
+
+### Findings
+
+- Mainline has no `sprd-bc1p2`, `sprd_usbpinmux`, `phy-sprd-commonphy` or
+  `phy-sprd-qogirl6` drivers (USB PHY is `phy-sprd-usb2`); `MMC_HSQ` is
+  selected by `MMC_SDHCI_SPRD`; `mmc_swcq` is vendor-only.  All other
+  stock modules have mainline equivalents already enabled in the fragment.
+- Nura's vbmeta patch (`flags=3`), `misc` BCAB slot-switch helper and
+  `init_boot` flashing flow are explicitly **not** reused; our workflow
+  stays fastboot-only with vbmeta untouched.
+- Its `tools/initramfs/init` (USB NCM + telnet + `/dev/watchdog` ping) is
+  a candidate userspace milestone once our kernel boots, after adapting
+  away from the vendor module assumptions.
+- Details recorded in `docs/RESEARCH-NURA.md`.
+
+---
+
 ## 2026-12-19 — session 39: publish `c51-test-bundle-20261219` (was draft)
 
 **State:** User asked to publish the release.  The GitHub release had been
