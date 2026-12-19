@@ -350,6 +350,31 @@
 };
 
 /*
+ * SD card slot.  The stock C51 DTB enables sdio0 with the SC2730 vddsdcore
+ * (vmmc) and vddsdio (vqmmc) rails, a 4-bit bus, UHS SDR104/SDR50 and the
+ * PHY delays below (verified in work/board-hulk.dtb).  The stock Hulk
+ * overlay (fragment@10) adds cd-gpios = <&eic_sync 35 GPIO_ACTIVE_HIGH>;
+ * note this is eic_sync on the C51, while the Jolla C2/Reeder DT uses
+ * eic_async 35.  State it here too so the slot also works without the
+ * overlay.
+ */
+&sdio0 {
+	status = "okay";
+	cd-gpios = <&eic_sync 35 GPIO_ACTIVE_HIGH>;
+	bus-width = <4>;
+	no-sdio;
+	no-mmc;
+	vmmc-supply = <&vddsdcore>;
+	vqmmc-supply = <&vddsdio>;
+	sd-uhs-sdr104;
+	sd-uhs-sdr50;
+	sprd,phy-delay-sd-uhs-sdr104 = <0x7f 0x73 0x72 0x72>;
+	sprd,phy-delay-sd-uhs-sdr50 = <0x6e 0x7f 0x01 0x01>;
+	sprd,phy-delay-sd-highspeed = <0x7f 0x1a 0x9a 0x9a>;
+	sprd,phy-delay-legacy = <0x7f 0x1a 0x9a 0x9a>;
+};
+
+/*
  * USB 2.0.  The fork carries the UMS9230 MUSB glue and HS PHY drivers.
  * The controller is dual-role capable; the PMIC TCPM connector drives the
  * role switch through the graph link below.  VBUS boosting is still not
@@ -386,9 +411,17 @@
  * SC2730 fuel gauge.  The stock battery node above supplies the OCV table;
  * the FGU also needs the PMIC ADC, eFuse calibration and EIC battery-detect
  * GPIO, all enabled in the config fragment.
+ *
+ * The mainline FGU driver fails probe without sprd,calib-resistance-micro-ohms.
+ * 5000 uOhm (0x1388) is the C51 value in work/board-hulk.dtb; do not copy
+ * the Jolla C2/Reeder value (4850).  power-supplies is the same DT pattern
+ * the Jolla C2 uses with its bq25601; here it points at the SGM41512 charger
+ * so the FGU can read the charger status through the power supply core.
  */
 &sc2730_fgu {
 	monitored-battery = <&bat>;
+	sprd,calib-resistance-micro-ohms = <5000>;
+	power-supplies = <&sgm41512>;
 	status = "okay";
 };
 

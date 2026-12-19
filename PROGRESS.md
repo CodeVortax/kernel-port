@@ -48,6 +48,7 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F19 | Firmware/blob manifest + extractor | **DONE** | `firmware/manifest.json` records WCN/GNSS/Hulk INI live pulls, FT8057P-S HK/LT firmware + test INIs, and 8 vendor 5.15 `.ko` inventory entries with sizes/sha256/verified-vs-assumed paths; `scripts/extract-firmware.py` verifies size+sha256, writes `/lib/firmware` and deterministic newc+gzip initramfs, skips non-installable vendor modules; `docs/FIRMWARE-MANIFEST.md`; no blobs committed |
 | F20 | LK `/dtbo` overlay DTB compatibility | **DONE (static)** | `dtc -@` plus 63 overlay labels/phandles; stock overlay merges with `fdtoverlay` rc 0; overlay edits isolated in stubs, WCN overlay node disabled, mainline WCN/battery nodes separate; `check-hulk-dtb.py` CI/pack gate; hardware boot still Q47 |
 | F21 | Second-pass boot-log findings | **DONE (analysis)** | Tester unit reports `lcd_id=ID41 lcd_name=lcd_icnl9916c_inx_mipi_hd` (not FT8057P-S); HW watchdog reset confirmed pending after 190/190 `jump to kernel`; LK does patch `/memory`; `0xc175` = malformed `sprd,sc-id` DTB rejection. Panel + WDT driver changes not yet built |
+| F22 | Jolla C2 reference follow-ups (FGU/SD) | **DONE (static)** | FGU gets stock C51 `sprd,calib-resistance-micro-ohms = <5000>` (mainline driver probe requirement) and `power-supplies = <&sgm41512>`; `sdio0` enabled with stock C51 PHY delays/supplies and overlay `cd-gpios = <&eic_sync 35 ACTIVE_HIGH>`; DTB 66,201 B, 63 labels, `fdtoverlay` rc 0. ICNL9916C panel variant, ChipOne touch bus and modem/audio gaps audited in `docs/RESEARCH-NURA.md`; not built |
 
 ---
 
@@ -81,6 +82,93 @@ evidence changes.
 | Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
 | Modem / camera / WiFi / GPU | 17 | **WIP** | The C51's WCN is **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`): live `sprd-marlin3` node uses `sdhci-name = <&sdio1>` with `sprd,sc2355-sdio-wifi` child and live `sdio1` is `sdio_wifi`; `sdio3` is eMMC. The earlier integrated-Marlin/SIPC claim came from the wrong dtbo entry (UIS7863 entry 0) and is retracted. `unisoc_wcn_boot` now includes the stage-2 polled SDIO transport (FBR sysaddr, func1 upload, reset release, CALI/ready), CI-green in run `49798598547`, plus default-off `gnss_readback`, `gnss_upload`/`gnss_start` and `pub_int_en0` AON pre-start mask gates; its DTS node and `sdio1` remain disabled; later commits have no hardware test yet. Vendor SDIO transport and the essential `0xf0f0f0f1 -> 0xf0f0f0f2 -> 0xf0f0f0ff` cali/ready handshake are verified against source and firmware; firmware delay/Q40 role are now resolved. GNSS firmware literal `0xabf4c` ↔ system `0x40aabf4c` confirms the DRAM window mapping, while zero-gap/tail writes (Q32) still need hardware. Camera/modem/ISP unstarted; 5.15 GKI modules cannot load on 7.1. |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
+
+---
+
+## 2026-12-19 — session 38: Jolla C2/Reeder reference follow-up (FGU, SD, panel, touch)
+
+**State:** User asked what else can be adapted from the discovered Jolla C2
+(Reeder S19 Max Pro S, `ums9230-reeder-s19mps.dts`) port.  No device access,
+no flashing, no kernel/CI build, nothing published.  Two verified gap fixes
+were added to the board DTS (FGU calibration/supply, SD card node); the
+panel/touch differences were audited and recorded for the next build.
+
+### Adapted from Jolla C2 (verified against our stock dump)
+
+- **FGU (`&sc2730_fgu`).** Jolla/Reeder adds
+  `sprd,calib-resistance-micro-ohms = <4850>` and
+  `power-supplies = <&bq25601_charger>`.  The mainline driver
+  (`drivers/power/supply/sc27xx_fuel_gauge.c`) fails probe without the
+  calibration property and reads the charger state through the power-supply
+  core using `power-supplies`.  For the C51 the stock merged DTB
+  (`work/board-hulk.dtb`, `work/board-hulk.dts`) has
+  `sprd,calib-resistance-micro-ohms = <0x1388>` (5000 uOhm, not 4850) and
+  the board charger is the SGM41512 on i2c2 0x6b.  `ums9230-hulk.dts` now
+  sets `sprd,calib-resistance-micro-ohms = <5000>` and
+  `power-supplies = <&sgm41512>`; the SGM41512 driver registers
+  `sgm41512-charger`.
+- **SD card (`&sdio0`).** Jolla/Reeder enables `sdio0` with
+  `vddsdcore`/`vddsdio`, 4-bit bus, UHS SDR104/SDR50 and `cd-gpios`.  Our
+  board DTS previously left `sdio0` disabled even though the stock C51 DTB
+  enables it.  Added `&sdio0` with the C51 stock PHY delays
+  (sdr104 `<0x7f 0x73 0x72 0x72>`, sdr50 `<0x6e 0x7f 0x01 0x01>`,
+  highspeed/legacy `<0x7f 0x1a 0x9a 0x9a>`), `no-sdio`/`no-mmc`,
+  `sd-uhs-sdr104`/`sd-uhs-sdr50`, and
+  `cd-gpios = <&eic_sync 35 GPIO_ACTIVE_HIGH>` taken from stock Hulk overlay
+  `fragment@10` (Jolla uses `eic_async` 35; the controller differs on C51).
+
+### Audited from Jolla C2, not copied (differences/open)
+
+- **Panel.** The Jolla C2 driver `panel-chipone-icnl9916-720x1600.c`
+  (`chipone,icnl9916-720x1600-panel`,
+  `CONFIG_DRM_PANEL_CHIPONE_ICNL9916_720_1600`) is the same IC family as the
+  tester's `lcd_icnl9916c_inx_mipi_hd`, but it is a **different panel
+  variant**: Jolla uses a 96 MHz clock, hfp/hbp 70/80, vfp/vbp 180/32 and
+  its own init sequence (C1 `00 20 20 b4...`); the C51 stock panel is
+  168 MHz, hfp/hbp 72/176, vfp/vbp 1020/248 (timing0) and init C1
+  `00 f8 20 54...` plus CABC commands.  The Jolla init table cannot be
+  copied; its driver skeleton is a template for a C51 ICNL9916C-INX driver
+  generated from
+  `vendor-kernel-5.15/arch/arm64/boot/dts/sprd/lcd/lcd_icnl9916c_inx_mipi_hd.dtsi`.
+  The Jolla driver also requires a reset controller (`resets`), while its
+  Reeder DT supplies only `reset-gpios`; the C51 stock panel dtsi has no
+  reset GPIO (panel power via i2c4 0x3e).  Not built this session.
+- **Touch.** Jolla uses `chipone_icnl9916.c` on i2c3 0x48; the C51 stock
+  touch node is SPI3 (GPIO 144 IRQ / 146 reset) with a multi-compatible
+  string and a `chipone-tddi-modules` entry.  The mainline driver is I2C, so
+  not directly reusable; the tester IC-panel unit's touch IC is still
+  unconfirmed (open question).
+- **Audio/modem.** Jolla's sound node has `pin-switches = "Speaker"`,
+  `aux-devs = <&modem_dai>, <&speaker_amp>` and a voice DAI link.  The C51
+  has no speaker amp in the stock DT (verified earlier); modem/SIPC nodes
+  and `modem_dai` remain for F15.
+- **`&cpufreq` `sprd,soc-version`** stays unset: Jolla's `0x36303654` is
+  T606; the C51 T612 value is unknown.
+- **`&vddkpled` always-on** is Jolla-specific (proximity sensor), not in
+  the stock C51 DTB; skipped.
+
+### Validation
+
+- Built the board DTB with `cpp` + `dtc -@` from the pinned fork dtsi +
+  patch 0005 + updated board DTS: 66,201 B, 63 overlay labels/phandles;
+  `check-hulk-dtb.py --overlay work/hulk.dtbo` and
+  `--symbols-file scripts/tools/hulk-dtbo-symbols.txt` pass; `fdtoverlay`
+  merge 143,749 B rc 0.  The merged tree keeps
+  `sprd,calib-resistance-micro-ohms = <0x1388>`,
+  `power-supplies = <&sgm41512>` and sdio0
+  `cd-gpios = <&eic_sync 35 GPIO_ACTIVE_HIGH>` with the C51 delays.
+  `git diff --check` clean.  No kernel rebuild, no release; CI still
+  blocked on the Codeberg fork fetch failure.
+
+### Next
+
+- Build a C51 ICNL9916C-INX panel driver (init/timings from the vendor
+  dtsi) or ship both FT8057P-S and ICNL9916C DTBs once the tester unit's
+  `/proc/cmdline` `lcd_id` is confirmed.
+- Add `CONFIG_SPRD_WATCHDOG=y` plus a probe patch setting
+  `WDOG_HW_RUNNING` (or stopping the bootloader WDT).
+- Ask the tester for the IC-panel unit's touch controller and pstore/log
+  from the published `c51-test-bundle-20261219` ladder.
 
 ---
 

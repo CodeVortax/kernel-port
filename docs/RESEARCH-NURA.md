@@ -34,7 +34,9 @@ Sources:
   - Integrated `sprd,ums9230-wcn` (SIPC `btwf`/`gnss` children, firmware
     `sprd/wcnmodem.bin`, `drivers/remoteproc/sprd_wcn.c`) vs C51 external
     Marlin3 Lite on `sdio1` (`unisoc,marlin3lite_sdio`, `unisoc_wcn_boot`).
-  - Chipone ICNL9916 panel/touch vs C51 FocalTech FT8057P-S panel/touch.
+  - Chipone ICNL9916 panel/touch vs C51 FT8057P-S (Q1 unit) or
+    ICNL9916C-INX (tester unit, `lcd_id=ID41`) panel; see the 2026-12-19
+    audit below for the variant and bus differences.
   - BQ25601 charger vs C51 SGM41512.
   - 720x1600, 8 GB RAM, buffer at `0x9e000000` vs C51 4 GB and
     `lcd_base = 0x9caa8000`.
@@ -132,3 +134,23 @@ pending bootloader log:
   through the stock bootloader loading `boot_a`, so it is not proven to avoid
   the EL2 issue.
 - No device was written or flashed during this research.
+
+## Follow-up audit: what maps to the C51 (2026-12-19)
+
+Checked against `fork-base-src` @ `4a5b97b8`
+(`ums9230-reeder-s19mps.dts`, its drivers) and our stock dump
+(`work/board-hulk.dtb` / `work/board-hulk.dts`, `work/hulk.dts`).
+
+| Jolla C2 piece | C51 equivalent / verdict |
+|---|---|
+| `panel@0` compatible `chipone,icnl9916-720x1600-panel` + driver in fork | Same IC family as the tester unit's `lcd_icnl9916c_inx_mipi_hd`, but a **different variant** (Jolla 96 MHz / hfp 70 / hbp 80 / vfp 180 / vbp 32 / init `C1 00 20 20 b4...`; C51 168 MHz / hfp 72 / hbp 176 / vfp 1020 / vbp 248 / init `C1 00 f8 20 54...` + CABC). Reuse driver skeleton, generate C51 tables from `lcd_icnl9916c_inx_mipi_hd.dtsi`. Jolla driver needs `resets` (DT has only `reset-gpios`) and a `backlight`; C51 vendor panel dtsi has no reset GPIO. |
+| `touchscreen@48` `chipone,icnl9916` on i2c3, IRQ 144, reset 145 | C51 stock touch is on SPI3, GPIO 144 IRQ / 146 reset, multi-compatible incl. `chipone-tddi-modules`. Fork ChipOne driver (`chipone_icnl9916.c`) is I2C-only; not reusable without SPI work. Tester unit's touch IC unconfirmed. |
+| `&sc2730_fgu` `power-supplies = <&bq25601_charger>` and `sprd,calib-resistance-micro-ohms = <4850>` | Mainline FGU requires the calibration property; C51 stock merged DTB value is 5000 (`0x1388`), charger is SGM41512 (`sgm41512-charger`). **Adapted** in `ums9230-hulk.dts`: `power-supplies = <&sgm41512>`, `sprd,calib-resistance-micro-ohms = <5000>`. |
+| `&sdio0` `vddsdcore`/`vddsdio`, 4-bit, UHS SDR104/SDR50, `cd-gpios = <&eic_async 35 ...>` | C51 stock enables `sdio0` with same supplies but different PHY delays (`0x7f 0x73 0x72 0x72`, `0x6e 0x7f 0x01 0x01`, `0x7f 0x1a 0x9a 0x9a`) and `cd-gpios = <&eic_sync 35 GPIO_ACTIVE_HIGH>` via stock overlay fragment@10. **Adapted** in `ums9230-hulk.dts` with the C51 values. |
+| Sound card `aux-devs = <&modem_dai>, <&speaker_amp>`, `pin-switches = "Speaker"`, voice DAI link | C51 stock has no speaker amp; modem DAI/voice pieces are for F15 (modem not ported). |
+| `&modem` / SIPC modem remoteproc | Fork dtsi has `modem@65003400` and SIPC; C51 port not started (F15). |
+| `&cpufreq { sprd,soc-version = <0x36303654>; }` | T606 value; do not copy to T612 C51 (unknown). |
+| `&vddkpled { regulator-always-on; }` | Jolla proximity-sensor rail; not in the stock C51 DTB, skipped. |
+| `backlight` pwm-backlight (`pwms = <&pwm 2 40000>`) | Already adopted in the C51 board DTS (same channel/period). |
+| `&gpu { mali-supply = <&vddgpu>; }`, `&hsphy { phy-supply = <&vddusb33>; }`, `&pmic_typec_pd` connector PDOs, `&usb` role-switch graph | Already present in the C51 board DTS. |
+| U-Boot chainload (`reeder-s19mps_defconfig`, header-v4 `boot_a`, extlinux) | Already ported for C51 as `ums9230-hulk` (eMMC `sdio3`, SD `sdio0`, `0x9caa8000` framebuffer, no UFS/prodnv); nothing new needed from Reeder. |

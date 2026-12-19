@@ -1133,6 +1133,68 @@ control charging.
   are shared by many sensors; without the vendor sensor modules or camera HAL
   configuration the actual models cannot be verified.
 
+### Jolla C2 / Reeder S19MPS reference deltas (verified 2026-12-19)
+
+Source: `fork-base-src` @ `4a5b97b8`
+`arch/arm64/boot/dts/sprd/ums9230-reeder-s19mps.dts` and the fork drivers.
+
+- **Panel:** Reeder uses `panel@0 { compatible =
+  "chipone,icnl9916-720x1600-panel"; reset-gpios = <&ap_gpio 50
+  GPIO_ACTIVE_LOW>; backlight = <&backlight>; }` on `&dsi`.  The fork driver
+  `panel-chipone-icnl9916-720x1600.c` is a **different panel variant** from
+  the C51's stock `lcd_icnl9916c_inx_mipi_hd`: Jolla mode is clock 96 MHz,
+  hdisplay 720, hsync_start +70, hsync_end +4, htotal +80, vdisplay 1600,
+  vsync_start +180, vsync_end +4, vtotal +32, and its DCS init starts with
+  `C1 00 20 20 b4 04 30 30 04 40 06 22 70 33 31 07 11 84 4c 00 93 13 63 00
+  ...`; the C51 vendor dtsi
+  `vendor-kernel-5.15/arch/arm64/boot/dts/sprd/lcd/lcd_icnl9916c_inx_mipi_hd.dtsi`
+  has clock-frequency 168000000, hfp 72, hbp 176, vfp 1020, vbp 248
+  (timing0; timing1 vfp 84), and C1 `00 f8 20 54 04 ac 48 04 40 06 22 70 30
+  30 07 11 84 4c 00 93 13 63 00 ...`.  The fork driver calls
+  `devm_reset_control_get_shared()` (requires `resets`) and
+  `drm_panel_of_backlight()` (backlight mandatory), while the Reeder DT
+  supplies only `reset-gpios`; the C51 panel dtsi has no reset GPIO
+  (panel power/sequence via `sprd,power-i2c-bus = <4>`, addr `0x3e`).
+- **Touch:** Reeder has `touchscreen@48` on `i2c3` with `compatible =
+  "chipone,icnl9916"`, `interrupts-extended = <&ap_gpio 144 ...>`,
+  `touchscreen-reset-gpios = <&ap_gpio 145 ...>`.  The C51 stock touch node
+  is on SPI3 (GPIO 144 IRQ / 146 reset) and lists
+  `chipone-tddi-modules` alongside `focaltech,fts-modules`; the mainline
+  ChipOne driver (`drivers/input/touchscreen/chipone_icnl9916.c`) is I2C.
+- **FGU:** Reeder sets `sprd,calib-resistance-micro-ohms = <4850>` and
+  `power-supplies = <&bq25601_charger>`.  The mainline FGU driver
+  (`drivers/power/supply/sc27xx_fuel_gauge.c`) requires
+  `sprd,calib-resistance-micro-ohms` (probe error "failed to get fgu
+  calibration resistance" if absent) and queries the charger via the
+  power-supply core `power-supplies` list (`power_supply_core.c`
+  `__power_supply_populate_supplied_from`).  For the C51 the stock merged
+  DTB (`work/board-hulk.dtb` / `work/board-hulk.dts`) has
+  `sprd,calib-resistance-micro-ohms = <0x1388>` (5000 uOhm),
+  `sprd,comp-resistance-mohm = <4>`, `fgu-capacity-track`,
+  `sprd,relax-counter-threshold = <0x244>`,
+  `sprd,relax-current-threshold = <0x1e>`,
+  `sprd,capacity-boot-calibration`, `sprd,capacity-sleep-calibration`,
+  `sprd,capacity-charge-cycle`, `sprd,basp`.
+- **SD card:** Reeder enables `&sdio0` with `vmmc-supply = <&vddsdcore>`,
+  `vqmmc-supply = <&vddsdio>`, `cd-gpios = <&eic_async 35
+  GPIO_ACTIVE_HIGH>`, bus-width 4, SDR104/SDR50 and PHY delays.  The stock
+  C51 base DTB has `sdio0` enabled with the same supplies, `bus-width = 4`,
+  `no-sdio`, `no-mmc`, `sd-uhs-sdr104`, `sd-uhs-sdr50`, PHY delays
+  `sdr104 = <0x7f 0x73 0x72 0x72>`, `sdr50 = <0x6e 0x7f 0x01 0x01>`,
+  `highspeed/legacy = <0x7f 0x1a 0x9a 0x9a>` and the vendor
+  `sd-detect-pol-syscon = <0x10 0x444 0x04>`; stock Hulk overlay
+  `fragment@10` (`work/hulk.dts`) adds `cd-gpios = <&eic_sync>, <0x23 0x00>`
+  (eic_sync GPIO 35, active high).  Mainline `drivers/mmc/host/sdhci-sprd.c`
+  sets `SDHCI_QUIRK_BROKEN_CARD_DETECTION` and does not implement the vendor
+  syscon detect, but supports the `sprd,phy-delay-*` properties.
+- **Audio/modem/cpufreq/vddkpled:** Reeder's `&sound` adds
+  `pin-switches = "Speaker"` and `aux-devs = <&modem_dai>, <&speaker_amp>`
+  plus a `voice-dai-link`, and enables `&modem`; C51 has no speaker amp in
+  the stock DT.  Reeder's `&cpufreq { sprd,soc-version = <0x36303654>; }`
+  is T606 and must not be copied to the T612 C51; the C51 value remains
+  unverified.  Reeder's `&vddkpled { regulator-always-on; }` is not present
+  in the stock C51 DTB.
+
 ## Toolchain reality in this workspace
 
 `git`, `clang`, `make`, `gcc`, `dtc`, `fdtoverlay`, `unpack_bootimg`, `magiskboot`, `avbtool`
