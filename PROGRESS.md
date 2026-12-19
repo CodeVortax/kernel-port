@@ -49,7 +49,7 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F20 | LK `/dtbo` overlay DTB compatibility | **DONE (static)** | `dtc -@` plus 63 overlay labels/phandles; stock overlay merges with `fdtoverlay` rc 0; overlay edits isolated in stubs, WCN overlay node disabled, mainline WCN/battery nodes separate; `check-hulk-dtb.py` CI/pack gate; hardware boot still Q47 |
 | F21 | Second-pass boot-log findings | **DONE (analysis)** | Tester unit reports `lcd_id=ID41 lcd_name=lcd_icnl9916c_inx_mipi_hd` (not FT8057P-S); HW watchdog reset confirmed pending after 190/190 `jump to kernel`; LK does patch `/memory`; `0xc175` = malformed `sprd,sc-id` DTB rejection. Step-B log confirms LK started the chainload image; Step-C log confirms the final C images (kernel 13,146,624 B, vendor dt 65,885 B) were loaded and started on slot A at 20:11:27. Neither LK log has kernel output or pstore; the C artifact remains unresolved (Q56). Panel + WDT driver changes not yet built |
 | F22 | Jolla C2 reference follow-ups (FGU/SD) | **DONE (static)** | FGU gets stock C51 `sprd,calib-resistance-micro-ohms = <5000>` (mainline driver probe requirement) and `power-supplies = <&sgm41512>`; `sdio0` enabled with stock C51 PHY delays/supplies and overlay `cd-gpios = <&eic_sync 35 ACTIVE_HIGH>`; DTB 66,201 B, 63 labels, `fdtoverlay` rc 0. ICNL9916C panel variant, ChipOne touch bus and modem/audio gaps audited in `docs/RESEARCH-NURA.md`; not built |
-| F23 | Pstore diagnostic vendor_boot | **WIP** | `scripts/make-pstore-diag-vendor-boot.sh` replaces the stock vendor ramdisk `/init` with a wrapper that copies `/sys/fs/pstore/*` + dmesg to `/metadata/pstore-diag` before exec'ing `/system/bin/init`; CI workflow `.github/workflows/pstore-diag.yml` (run `50500723085`) published pre-release `c51-pstore-diag-bundle-20261219`: `c51-pstore-diag-bundle.zip` 38,039,353 B sha256 `799ccd17…`, boot `609a7d52…`, vendor_boot `3c7429c7…`; source-only `c51-pstore-diag-20261219` also exists; not flashed or hardware-tested |
+| F23 | Pstore diagnostic vendor_boot | **WIP** | `scripts/make-pstore-diag-vendor-boot.sh` replaces the stock vendor ramdisk `/init` with a wrapper that copies `/sys/fs/pstore/*` + dmesg to `/metadata/pstore-diag` before exec'ing `/system/bin/init`; CI workflow `.github/workflows/pstore-diag.yml` (run `50500723085`) published pre-release `c51-pstore-diag-bundle-20261219`: `c51-pstore-diag-bundle.zip` 38,039,353 B sha256 `799ccd17…`, boot `609a7d52…`, vendor_boot `3c7429c7…`; tester started it 3× (00:32/00:37/00:42) but `/metadata/pstore-diag` is absent and pstore empty; wrapper likely failed before metadata mount (`by-name` not ready) or kernel did not reach init; sysdumpdb has a 10 MiB crash dump |
 
 ---
 
@@ -123,6 +123,17 @@ zero-padded raw siblings. Both are LK stored logs, not UART/U-Boot captures:
   take a fresh unit-2 backup before treating them as identical.
 - All 8 minidump `Linux version` lines are 5.15.211 GrayRavens builds; no
   7.1 version or pstore record is present.
+- New log `uboot-log (1).txt` (14,246,347 B, 254,172 lines) shows the
+  diagnostic bundle was actually started: at `2026-12-20_00-32:25`,
+  `00-37:28` and `00-42:31` LK loaded kernel 13,146,624 B and vendor_boot
+  ramdisk 32,136,922 B / dt 65,885 B (the CI diagnostic ramdisk), with
+  `start_linux` at `0x80080000`. The 00:37 and 00:42 boots report
+  `bootcause="Reboot due to sysdump finish"`, i.e. a crash dump was taken.
+- `diagnostic-list.txt` contains `NO_DIAG_DIRECTORY` and an empty
+  `/sys/fs/pstore` listing. The wrapper therefore either never reached init,
+  or could not mount metadata (it runs before Android init creates
+  `/dev/block/by-name`), so no `/metadata/pstore-diag` exists. The empty
+  pstore does **not** prove the kernel produced no log.
 
 **Prepared:** `scripts/make-pstore-diag-vendor-boot.sh` (with
 `docs/PSTORE-DIAG.md`). It repacks an existing `vendor_boot.img` after
@@ -131,7 +142,8 @@ replacing the stock vendor-ramdisk `/init` with a wrapper that copies
 before exec'ing the real `/system/bin/init`. Local output
 `out/pstore-diag/vendor_boot.img` is 100 MiB, sha256
 `ad3d56b5b629a605e4392c60ba2d475e8c7e19d5697a9f7acaee458f39172512`, built from the
-final Step-C vendor_boot; it has not been flashed or tested on hardware.
+final Step-C vendor_boot; the CI bundle was later started on hardware (see
+above), while this local copy was not flashed.
 
 **Published:** source-only pre-release
 `c51-pstore-diag-20261219` (tag `ae6e390`) with the repacker and
@@ -146,15 +158,19 @@ vendor_boot, and creates an immutable pre-release; it never flashes.
 **WIP:** The photo (slot A) shows the LK Android splash at the bottom with
 garbled text-like bands across the top third. It is consistent with the 7.1
 early display path (or a broken framebuffer console), but both LK logs end at
-the kernel handoff. A repeat C run with COM5 at 921600 8N1 received 0 bytes,
-and pstore was empty after restoring/booting Android. Our branch still has
-only the FT8057P-S panel driver while this unit is ICNL9916C INX (Q53/Q56).
+the kernel handoff. A repeat C run with COM5 at 921600 8N1 received 0 bytes.
+The diagnostic vendor_boot started 3× and the last two boots ended in
+`Reboot due to sysdump finish`, but `/metadata/pstore-diag` does not exist and
+pstore is empty; the wrapper either did not reach init or could not mount
+metadata before `by-name` existed. Our branch still has only the FT8057P-S
+panel driver while this unit is ICNL9916C INX (Q53/Q56).
 
-**Next:** have the tester flash the diagnostic vendor_boot together with the
-matching Step-C `boot.img`, then retrieve `/metadata/pstore-diag`; also
-confirm what COM5 is and get a sharper photo. Then fix the specific
-display/panel/watchdog fault. No kernel/DTS change in this session; docs and
-the diagnostic repack script only.
+**Next:** pull the 10 MiB `sysdumpdb` partition (root) and read pstore from
+TWRP if possible; make the diagnostic wrapper locate metadata without
+`by-name` (start ueventd briefly or use a confirmed `mmcblk0pN` path), rebuild
+via the CI workflow, and retest. Then fix the specific display/panel/watchdog
+fault. No kernel/DTS change in this session; docs and the diagnostic repack
+script only.
 
 ---
 
@@ -2653,7 +2669,7 @@ nothing is journalled before a panic, even though the script had truncated and r
 | Q53 | Confirm the unit under test: log unit reports `lcd_id=ID41 lcd_name=lcd_icnl9916c_inx_mipi_hd`, `rfboard.id=2`, slot `_a`; the earlier Q1 dump was `lcd_id=ID23` FT8057P-S, `rfboard.id=1`, slot `_b` | Panel DTS/config choice for the tester package: our branch has no ICNL9916C DRM panel driver yet (only FT8057P-S), so we must port the INX init sequence from vendor `lcd_icnl9916c_inx_mipi_hd.dtsi` or ship separate DTBs; the Step-B log reconfirms ID41/rfboard 2/slot A |
 | Q54 | What watchdog timeout does LK program from miscdata (`timeout-sec` in DT is 12 s, stock also 12 s; observed reset interval not measured from this log) | Watchdog timeout / reset-delay expectations once the driver keeps it alive |
 | Q55 | The device applies Hulk dtbo entry `0x410000` at offset `0x246e03`, size `0x17607` (95,751 B), larger than our 94,965 B extract. All five extracted `id4259840` revisions share the same 63 fixup labels; unknown whether the 95,751 B revision adds child nodes/properties | Residual overlay-compat risk; verify against a fresh `/dtbo` dump if the fixed DTB still logs FDT overlay errors |
-| Q56 | What produced the visual artifact in the tester's photo (7.1 display path: DPU/DSI/panel/backlight, or something earlier), and how far did the 7.1 kernel get? | Step-C LK log (2026-12-19 20:11:27, slot A) confirms the final C images were loaded and started (kernel 13,146,624 B sha256 `f16fdcee…`; vendor DTB 65,885 B sha256 `0a398eca…`). The LK log has no 7.1 kernel output or pstore. Tester then repeated C with COM5 open at 921600 8N1 and got **0 bytes**; after restoring and booting Android `/sys/fs/pstore` was empty. Need pstore read before Android init (TWRP) or Android dropbox/ramdump search, and confirmation of what COM5 is. Our branch has only the FT8057P-S panel driver while this unit is ICNL9916C INX (Q53), a suspect but not verified |
+| Q56 | What produced the visual artifact in the tester's photo (7.1 display path: DPU/DSI/panel/backlight, or something earlier), and how far did the 7.1 kernel get? | Step-C LK log confirms the final C images were loaded and started. COM5 at 921600 8N1 got **0 bytes**. The diagnostic vendor_boot was then started 3× (00:32, 00:37, 00:42); the last two boots say `Reboot due to sysdump finish`, but `/sys/fs/pstore` stayed empty and `/metadata/pstore-diag` does not exist. The wrapper may not have reached init, or metadata mount failed before by-name existed. Need the `sysdumpdb` partition dump or pstore read from TWRP, plus a fresh `by-name/metadata` target. Our branch has only the FT8057P-S panel driver while this unit is ICNL9916C INX (Q53), a suspect but not verified |
 
 Resolve Q5 (clock rates) and Q8 (reboot cause) with `scripts/collect-device-facts.sh`; Q7
 needs an actual boot of the 7.1 kernel.

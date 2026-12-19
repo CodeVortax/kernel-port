@@ -223,6 +223,30 @@ ends at the kernel handoff. The missing evidence is the COM5/UART capture or
 `/sys/fs/pstore/*` from the C run; without it the artifact cannot be assigned
 to a specific driver.
 
+## Diagnostic bundle log (`uboot-log (1).txt`, 2026-12-20 00:32-00:42)
+
+Source: `/storage/emulated/0/Download/Telegram/uboot-log (1).txt`
+(14,246,347 B, 254,172 lines; LK stored log). No `Linux version 7.` lines; all
+8 `Linux version` lines are 5.15.211 GrayRavens minidumps.
+
+- The CI diagnostic bundle was started three times: at
+  `2026-12-20_00-32-25`, `00-37-28` and `00-42-31` LK loaded kernel
+  13,146,624 B and vendor_boot ramdisk **32,136,922 B** / dt **65,885 B**
+  (the diagnostic ramdisk), then logged `start_linux` at `0x80080000`.
+- The 00:37 and 00:42 boots report `bootcause="Reboot due to sysdump
+  finish"`, and the log shows `sysdumpdb total size is 10485760 bytes` plus
+  many `sysdumpdb_write` records. A crash dump exists even though pstore is
+  empty.
+- `diagnostic-list.txt` contains `NO_DIAG_DIRECTORY` and an empty
+  `/sys/fs/pstore` listing. The wrapper either never reached init or could
+  not mount metadata: it runs before Android init creates
+  `/dev/block/by-name`, so the `by-name/metadata` path may not exist yet.
+  Empty pstore is therefore not proof that the kernel logged nothing.
+
+Next evidence: pull the `sysdumpdb` partition from Android (root) or read
+pstore from TWRP, and make the wrapper locate the metadata partition without
+relying on `by-name` (for example by starting ueventd briefly first).
+
 Follow-up (tester, 2026-12-19): repeated Step C with COM5 already open before
 the reboot (`921600 8N1`, no flow control), kept recording through the reboot
 and for about a minute afterwards, and received **0 bytes**. After restoring
