@@ -116,8 +116,12 @@ Jolla C2 wiki feature status (for context, not C51 facts):
 
 ## Local Nura repo audit (`~/nura-realme-c51`, 2026-12-19)
 
-Repo: `CodeVortax/nura-realme-c51` @ `12bd5e7` (548 KB: docs, pmaports
-skeleton, tools).  It predates this port and takes the opposite approach:
+Repo: [`CodeVortax/nura-realme-c51`](https://github.com/CodeVortax/nura-realme-c51)
+@ `12bd5e7` (548 KB: docs, pmaports skeleton, tools).  Planning lives in
+[`docs/TODO.md`](https://github.com/CodeVortax/nura-realme-c51/blob/main/docs/TODO.md)
+and
+[`docs/TIMELINE.md`](https://github.com/CodeVortax/nura-realme-c51/blob/main/docs/TIMELINE.md)
+(phases P0–P6, 2026-12-19 → 2027-03-31 targets).  It predates this port and takes the opposite approach:
 boot the **stock 5.15 vendor kernel** and load the vendor `.ko` files from
 the stock `vendor_boot` ramdisk via a Nura `init_boot`; nothing has booted,
 and it patches vbmeta (`flags=3`), which this project must not do.  Still

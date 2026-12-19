@@ -85,6 +85,27 @@ evidence changes.
 
 ---
 
+## 2026-12-19 — session 41: Nura repo TODO + timeline, safe vbmeta default
+
+**State:** Worked in `~/nura-realme-c51` as requested.  Added
+`docs/TODO.md` (decision gates D1–D5, build hygiene, first boot, pmaports,
+hardware, 7.1 convergence, daily-driver gaps) and `docs/TIMELINE.md`
+(P0–P6 with 2026-12-19 → 2027-03-31 target windows, exit gates, critical
+path and slip risks).  Linked both from that repo's README/STATUS/BUILD.
+
+**Safety change:** `tools/build-init-boot.sh` no longer patches vbmeta by
+default.  `PATCH_VBMETA=1` is an explicit, test-only opt-in; the default
+build validates the stock init_boot as header v4 and leaves verification
+enabled.  This matches the kernel-port rule (never flash or disable vbmeta)
+and is untested on hardware.
+
+**Cross-link:** this repo's `README.md` now lists the Nura repo, and
+`docs/RESEARCH-NURA.md` points at its TODO/timeline.  No kernel, DTS or
+config change in this session; no release.  Nura commit `558864a`; both
+repos pushed (`rmx3830/wcn-readback-test`, `main`).
+
+---
+
 ## 2026-12-19 — session 40: local Nura repo audit + AP EIC config fix
 
 **State:** User pointed at `~/nura-realme-c51` (`CodeVortax/nura-realme-c51`

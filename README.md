@@ -32,6 +32,7 @@ packed and header-verified but nothing has been booted on the phone yet.
 GitHub repos under the account you selected, **CodeVortax**:
 
 - https://github.com/CodeVortax/kernel-port (this repo; active branch `rmx3830/overlay`)
+- https://github.com/CodeVortax/nura-realme-c51 (Nura userspace/packaging skeleton on the stock 5.15 kernel; see its `docs/TODO.md` + `docs/TIMELINE.md`)
 - https://github.com/CodeVortax/uboot-rmx3830 (C51 U-Boot chainload overlay + CI, pinned on `ums9230-mainline/u-boot` @ `c92e1b85`)
 - https://github.com/CodeVortax/android_kernel_realme_ums9230 (fork, default branch `realme/ums9230_v_15.0`)
 - https://github.com/CodeVortax/android_kernel_modules_and_devicetree_realme_ums9230 (fork, same branch)
