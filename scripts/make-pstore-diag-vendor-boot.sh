@@ -123,11 +123,19 @@ export PATH
 diag_mount=
 if [ -d /metadata ] && grep -q ' /metadata ' /proc/mounts; then
 	diag_mount=/metadata
-elif mkdir -p /mnt/pstore-diag &&
-     mount -t f2fs -o rw /dev/block/by-name/metadata /mnt/pstore-diag 2>/dev/null; then
-	diag_mount=/mnt/pstore-diag
-elif mount -t ext4 -o rw /dev/block/by-name/metadata /mnt/pstore-diag 2>/dev/null; then
-	diag_mount=/mnt/pstore-diag
+else
+	mkdir -p /mnt/pstore-diag
+	# by-name is created by Android init/ueventd, which has not run yet.
+	# mmcblk0p55 is the verified unit-2 metadata partition; the by-name
+	# path is tried first so other units/firmware still work.
+	for dev in /dev/block/by-name/metadata /dev/block/mmcblk0p55; do
+		[ -e "$dev" ] || continue
+		if mount -t f2fs -o rw "$dev" /mnt/pstore-diag 2>/dev/null ||
+		   mount -t ext4 -o rw "$dev" /mnt/pstore-diag 2>/dev/null; then
+			diag_mount=/mnt/pstore-diag
+			break
+		fi
+	done
 fi
 
 if [ -n "$diag_mount" ]; then

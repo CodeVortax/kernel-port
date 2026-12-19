@@ -247,6 +247,16 @@ Next evidence: pull the `sysdumpdb` partition from Android (root) or read
 pstore from TWRP, and make the wrapper locate the metadata partition without
 relying on `by-name` (for example by starting ueventd briefly first).
 
+The tester pulled `sysdumpdb.bin` (10,485,760 B) and
+`metadata-partition.txt`. The latter gives
+`/dev/block/by-name/metadata -> /dev/block/mmcblk0p55`. The sysdumpdb contains
+a `dump_report.txt` timestamped `2026-12-20_00-42-27`, but its decompressed
+kernel-log sections are a **5.15.211 GrayRavens** Oops
+(`kfree`/`security_task_free`, module-version mismatch messages), not a 7.1
+log. So the dump did not recover our kernel's crash. The repacker now tries
+`by-name/metadata` first and falls back to `mmcblk0p55`; a v2 vendor_boot was
+built locally (sha256 `fe031f93…`) but not released.
+
 Follow-up (tester, 2026-12-19): repeated Step C with COM5 already open before
 the reboot (`921600 8N1`, no flow control), kept recording through the reboot
 and for about a minute afterwards, and received **0 bytes**. After restoring

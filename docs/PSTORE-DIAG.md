@@ -36,6 +36,21 @@ The generated image is padded to the 100 MiB vendor_boot partition size. Use
 it with the matching Step-C `boot.img` from the same bundle; do not mix kernel
 and vendor_boot from different builds.
 
+## Known result of the first build
+
+The first CI bundle (`c51-pstore-diag-bundle-20261219`) was started three
+times, but `/metadata/pstore-diag` did not appear and `/sys/fs/pstore` was
+empty after returning to Android. COM5 also received 0 bytes at 921600 8N1.
+The wrapper runs before Android init creates `/dev/block/by-name`, so the
+metadata mount was the first suspect. On unit 2 the tester confirmed:
+
+    /dev/block/by-name/metadata -> /dev/block/mmcblk0p55
+
+The repacker now tries the `by-name` path first and falls back to
+`/dev/block/mmcblk0p55`. A pulled `sysdumpdb.bin` was also inspected: it has a
+dump report from the test time, but its decompressed kernel log is a 5.15.211
+GrayRavens Oops, not a 7.1 log. The v2 image has not been released or tested.
+
 ## Flash (tester does this)
 
 Check the active slot first and keep one slot stock:

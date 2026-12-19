@@ -536,6 +536,8 @@ and has not been pulled; see Q49 in `PROGRESS.md`.
 - `dmabuf,cma`: size `0x03000000` (48 MB).
 - Storage: **eMMC** `mmcblk0` + `mmcblk0boot0/1`; `by-name` map available
   (`boot_a` = `mmcblk0p36`, `avbmeta_rs_a/b` = p67/p68, …).
+- On unit 2, `metadata` resolves to **`/dev/block/mmcblk0p55`** (tester
+  `ls -l /dev/block/by-name/metadata`, 2026-12-19).
 
 ### Thermal zones (live: 23 zones)
 
