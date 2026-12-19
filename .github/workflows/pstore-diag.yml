@@ -1,0 +1,121 @@
+name: C51 pstore diagnostic bundle
+
+# Manual only: this repacks a stock vendor_boot and publishes the resulting
+# test images as a pre-release. It never flashes anything.
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_release:
+        description: Release containing the matching Step-C boot/vendor_boot
+        required: true
+        default: c51-test-bundle-20261219
+      release_tag:
+        description: New immutable pre-release tag to create
+        required: true
+        default: c51-pstore-diag-bundle-20261219
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Repack diagnostic vendor_boot and publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BASE_RELEASE_TAG: ${{ inputs.base_release }}
+      BASE_RELEASE_ASSET: step-C-kernel-test.zip
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    steps:
+      - name: Checkout overlay repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            cpio gzip lz4 zip unzip
+
+      - name: Fetch the matching Step-C images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eux
+          mkdir -p base
+          gh release download "$BASE_RELEASE_TAG" \
+            --pattern "$BASE_RELEASE_ASSET" --dir base --clobber
+          unzip -q "base/$BASE_RELEASE_ASSET" -d base/pkg
+          test -f base/pkg/boot.img
+          test -f base/pkg/vendor_boot.img
+
+      - name: Build diagnostic vendor_boot
+        run: |
+          set -eux
+          ./scripts/make-pstore-diag-vendor-boot.sh \
+            --vendor-boot base/pkg/vendor_boot.img --out out/diag
+
+      - name: Assemble release package
+        run: |
+          set -eux
+          mkdir -p out/pkg
+          cp base/pkg/boot.img out/pkg/boot.img
+          cp out/diag/vendor_boot.img out/pkg/vendor_boot.img
+          cp docs/PSTORE-DIAG.md out/pkg/README.md
+          (
+            cd out/pkg
+            sha256sum boot.img vendor_boot.img > SHA256SUMS.txt
+          )
+          (
+            cd out/pkg
+            zip -q -r ../c51-pstore-diag-bundle.zip .
+          )
+          cat > out/pkg/release-notes.md <<EOF
+          C51 pstore diagnostic bundle
+          ============================
+
+          Manual diagnostic for the 7.1 kernel display/pstore hunt. The vendor
+          ramdisk \`/init\` is wrapped so that, before Android init runs, it copies
+          \`/sys/fs/pstore/*\`, \`dmesg\` and \`/proc/cmdline\` to
+          \`/metadata/pstore-diag\`. Android then starts normally.
+
+          Contents:
+          - \`boot.img\`: matching Step-C kernel from \`$BASE_RELEASE_TAG\`
+          - \`vendor_boot.img\`: same DTB/bootconfig, diagnostic vendor ramdisk
+          - \`README.md\` and \`SHA256SUMS.txt\`
+
+          Flash (active slot only, keep one slot stock, never touch vbmeta):
+          \`\`\`
+          fastboot getvar current-slot
+          fastboot flash boot boot.img
+          fastboot flash vendor_boot vendor_boot.img
+          fastboot reboot
+          \`\`\`
+
+          Retrieve with root after Android boots:
+          \`\`\`
+          adb shell su -c 'ls -la /metadata/pstore-diag'
+          adb shell "su -c 'cat /metadata/pstore-diag/dmesg.txt'" > dmesg.txt
+          adb shell "su -c 'cat /metadata/pstore-diag/console-ramoops-0'" > console-ramoops-0.txt
+          \`\`\`
+
+          Not hardware-tested.
+          EOF
+
+      - name: Publish immutable pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eux
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "release $RELEASE_TAG already exists; refusing to modify it" >&2
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" \
+            out/c51-pstore-diag-bundle.zip \
+            --target "$GITHUB_SHA" \
+            --title "C51 pstore diagnostic bundle (2026-12-19)" \
+            --notes-file out/pkg/release-notes.md \
+            --prerelease
