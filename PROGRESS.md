@@ -49,7 +49,7 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F20 | LK `/dtbo` overlay DTB compatibility | **DONE (static)** | `dtc -@` plus 63 overlay labels/phandles; stock overlay merges with `fdtoverlay` rc 0; overlay edits isolated in stubs, WCN overlay node disabled, mainline WCN/battery nodes separate; `check-hulk-dtb.py` CI/pack gate; hardware boot still Q47 |
 | F21 | Second-pass boot-log findings | **DONE (analysis)** | Tester unit reports `lcd_id=ID41 lcd_name=lcd_icnl9916c_inx_mipi_hd` (not FT8057P-S); HW watchdog reset confirmed pending after 190/190 `jump to kernel`; LK does patch `/memory`; `0xc175` = malformed `sprd,sc-id` DTB rejection. Step-B log confirms LK started the chainload image; Step-C log confirms the final C images (kernel 13,146,624 B, vendor dt 65,885 B) were loaded and started on slot A at 20:11:27. Neither LK log has kernel output or pstore; the C artifact remains unresolved (Q56). Panel + WDT driver changes not yet built |
 | F22 | Jolla C2 reference follow-ups (FGU/SD) | **DONE (static)** | FGU gets stock C51 `sprd,calib-resistance-micro-ohms = <5000>` (mainline driver probe requirement) and `power-supplies = <&sgm41512>`; `sdio0` enabled with stock C51 PHY delays/supplies and overlay `cd-gpios = <&eic_sync 35 ACTIVE_HIGH>`; DTB 66,201 B, 63 labels, `fdtoverlay` rc 0. ICNL9916C panel variant, ChipOne touch bus and modem/audio gaps audited in `docs/RESEARCH-NURA.md`; not built |
-| F23 | Pstore diagnostic vendor_boot | **WIP** | `scripts/make-pstore-diag-vendor-boot.sh` replaces the stock vendor ramdisk `/init` with a wrapper that copies `/sys/fs/pstore/*` + dmesg to `/metadata/pstore-diag` before exec'ing `/system/bin/init`; local output `out/pstore-diag/vendor_boot.img` (100 MiB, sha256 `ad3d56b5…`) built from the final Step-C vendor_boot; source-only pre-release `c51-pstore-diag-20261219` published (generated images excluded because they embed the stock vendor ramdisk); not flashed or hardware-tested |
+| F23 | Pstore diagnostic vendor_boot | **WIP** | `scripts/make-pstore-diag-vendor-boot.sh` replaces the stock vendor ramdisk `/init` with a wrapper that copies `/sys/fs/pstore/*` + dmesg to `/metadata/pstore-diag` before exec'ing `/system/bin/init`; CI workflow `.github/workflows/pstore-diag.yml` (run `50500723085`) published pre-release `c51-pstore-diag-bundle-20261219`: `c51-pstore-diag-bundle.zip` 38,039,353 B sha256 `799ccd17…`, boot `609a7d52…`, vendor_boot `3c7429c7…`; source-only `c51-pstore-diag-20261219` also exists; not flashed or hardware-tested |
 
 ---
 
@@ -134,11 +134,14 @@ before exec'ing the real `/system/bin/init`. Local output
 final Step-C vendor_boot; it has not been flashed or tested on hardware.
 
 **Published:** source-only pre-release
-`c51-pstore-diag-20261219` (tag `ae6e390`, pre-release) with the repacker and
-`PSTORE-DIAG.md`. The generated `boot.img`/`vendor_boot.img` are deliberately
-not public: they embed the stock Realme/Unisoc vendor ramdisk. Send those two
-files to the tester privately; local hashes are
-`609a7d52…` (boot) and `ad3d56b5…` (vendor_boot).
+`c51-pstore-diag-20261219` (tag `ae6e390`) with the repacker and
+`PSTORE-DIAG.md`, then the CI-built full bundle
+`c51-pstore-diag-bundle-20261219` from workflow run `50500723085`:
+`c51-pstore-diag-bundle.zip` is 38,039,353 B, sha256
+`799ccd17088ea9b5017ed0ba72cd0b153f36f1f7556fc8ca1c6b9ec506615248`; inside,
+`boot.img` is `609a7d52…` and diagnostic `vendor_boot.img` is `3c7429c7…`.
+The bundle workflow downloads the matching Step-C images, repacks the
+vendor_boot, and creates an immutable pre-release; it never flashes.
 
 **WIP:** The photo (slot A) shows the LK Android splash at the bottom with
 garbled text-like bands across the top third. It is consistent with the 7.1
