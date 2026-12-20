@@ -133,10 +133,10 @@ has no cross toolchain), no hardware test, no flash and no push/release.
 
 ### Verification (static, no build)
 
-- `patch --dry-run -p1` succeeds for 0006 and 0007 against a base tree
-  populated with `drivers/watchdog/sprd_wdt.c` and
-  `drivers/gpu/drm/panel/{Kconfig,Makefile}` from `fork-base-src` (the
-  checkout is sparse, so the files were read with `git show`).
+- `patch --dry-run -p1` succeeds for 0006 and for 0007 applied **after**
+  0001 (the first CI attempt caught that 0001 shifts the panel
+  Kconfig/Makefile context); the base files were read from the sparse
+  `fork-base-src` with `git show`.
 - `gcc -E ... -D__DTS__` + `dtc -@` builds both
   `ums9230-hulk.dtb` (66,261 B) and `ums9230-hulk-icnl9916c.dtb` (66,330 B);
   only the pre-existing dtsi warnings appear.

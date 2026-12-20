@@ -1,10 +1,10 @@
 diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
-index bf22fdf..cf4197a 100644
+index 5e50e8b..b8c5331 100644
 --- a/drivers/gpu/drm/panel/Kconfig
 +++ b/drivers/gpu/drm/panel/Kconfig
-@@ -115,6 +115,16 @@ config DRM_PANEL_CHIPONE_ICNL9916_720_1600
- 	  MIPI-DSI video mode panel with a resolution of 720x1600.
- 	  This type of panel is mainly found on mobile phones.
+@@ -123,6 +123,16 @@ config DRM_PANEL_FOCALTECH_FT8057P_S_720_1600
+ 	  Say Y here if you want to enable support for the FocalTech
+ 	  FT8057P-S MIPI-DSI panel with a resolution of 720x1600.
  
 +config DRM_PANEL_CHIPONE_ICNL9916C_INX_720_1600
 +	tristate "ChipOne ICNL9916C-INX 720x1600 panel"
@@ -20,13 +20,13 @@ index bf22fdf..cf4197a 100644
  	tristate "EBBG FT8719 panel driver"
  	depends on OF
 diff --git a/drivers/gpu/drm/panel/Makefile b/drivers/gpu/drm/panel/Makefile
-index 1d86998..54f3ef9 100644
+index 6ce25f8..c90cbb4 100644
 --- a/drivers/gpu/drm/panel/Makefile
 +++ b/drivers/gpu/drm/panel/Makefile
-@@ -10,6 +10,7 @@ obj-$(CONFIG_DRM_PANEL_BOE_TH101MB31UIG002_28A) += panel-boe-th101mb31ig002-28a.
- obj-$(CONFIG_DRM_PANEL_BOE_TV101WUM_LL2) += panel-boe-tv101wum-ll2.o
+@@ -11,6 +11,7 @@ obj-$(CONFIG_DRM_PANEL_BOE_TV101WUM_LL2) += panel-boe-tv101wum-ll2.o
  obj-$(CONFIG_DRM_PANEL_BOE_TV101WUM_NL6) += panel-boe-tv101wum-nl6.o
  obj-$(CONFIG_DRM_PANEL_CHIPONE_ICNL9916_720_1600) += panel-chipone-icnl9916-720x1600.o
+ obj-$(CONFIG_DRM_PANEL_FOCALTECH_FT8057P_S_720_1600) += panel-focaltech-ft8057p-s-720x1600.o
 +obj-$(CONFIG_DRM_PANEL_CHIPONE_ICNL9916C_INX_720_1600) += panel-chipone-icnl9916c-inx-720x1600.o
  obj-$(CONFIG_DRM_PANEL_DSI_CM) += panel-dsi-cm.o
  obj-$(CONFIG_DRM_PANEL_LVDS) += panel-lvds.o
