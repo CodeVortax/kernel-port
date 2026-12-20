@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: (GPL-2.0 OR MIT)
+/*
+ * Unisoc UMS9230 HULK board - Realme C51 (RMX3830), unit 2 panel variant.
+ *
+ * Some C51 units ship with the ChipOne ICNL9916C-INX panel
+ * (lcd_id=ID41, lcd_icnl9916c_inx_mipi_hd) instead of the FocalTech
+ * FT8057P-S (lcd_id=ID23).  This DTB is identical to ums9230-hulk.dtb except
+ * for the panel compatible and the optional power-I2C description, so both
+ * units can be built from the same tree.
+ *
+ * The C51 has no panel reset GPIO/controller.  LK powers the panel through
+ * I2C4 address 0x3e; i2c4 is enabled here so the panel driver can repeat the
+ * vendor power writes if it probes before userspace.
+ */
+
+#include "ums9230-hulk.dts"
+
+&i2c4 {
+	status = "okay";
+};
+
+&dsi_panel {
+	compatible = "chipone,icnl9916c-inx-720x1600-panel";
+	panel-power-i2c = <&i2c4>;
+	panel-power-i2c-addr = <0x3e>;
+};

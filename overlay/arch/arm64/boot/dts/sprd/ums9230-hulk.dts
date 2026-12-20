@@ -559,7 +559,7 @@
 	#address-cells = <1>;
 	#size-cells = <0>;
 
-	panel@0 {
+	dsi_panel: panel@0 {
 		compatible = "focaltech,ft8057p-s-720x1600-panel";
 		reg = <0>;
 

@@ -108,6 +108,8 @@ CONFIG_SERIAL_SPRD_CONSOLE=y
 CONFIG_DRM=y
 CONFIG_DRM_SPRD=y
 CONFIG_DRM_PANEL_FOCALTECH_FT8057P_S_720_1600=y
+# Unit 2 uses the ChipOne ICNL9916C-INX panel (lcd_id=ID41).
+CONFIG_DRM_PANEL_CHIPONE_ICNL9916C_INX_720_1600=y
 CONFIG_IOMMU_SUPPORT=y
 CONFIG_SPRD_IOMMU=y
 CONFIG_DRM_SIMPLEDRM=y
@@ -255,6 +257,14 @@ CONFIG_DM_LINEAR=y
 # PUB_INT_EN0 pre-start gates, all behind default-off module parameters.  It
 # is enabled so the code stays compile-tested; the DT nodes remain disabled.
 CONFIG_UNISOC_WCN_BOOT=y
+
+# Hardware watchdog.  LK enables it from miscdata before jumping to Linux;
+# watchdog core handles the already-running timer once probe marks it
+# WDOG_HW_RUNNING (overlay patch 0006), keeping the phone alive until
+# userspace opens /dev/watchdog.
+CONFIG_WATCHDOG=y
+CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED=y
+CONFIG_SPRD_WATCHDOG=y
 
 # Crash channel: ramoops -> pstore (console + pmsg dumps)
 CONFIG_PSTORE=y

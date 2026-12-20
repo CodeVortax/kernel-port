@@ -46,10 +46,30 @@ metadata mount was the first suspect. On unit 2 the tester confirmed:
 
     /dev/block/by-name/metadata -> /dev/block/mmcblk0p55
 
-The repacker now tries the `by-name` path first and falls back to
-`/dev/block/mmcblk0p55`. A pulled `sysdumpdb.bin` was also inspected: it has a
-dump report from the test time, but its decompressed kernel log is a 5.15.211
-GrayRavens Oops, not a 7.1 log. The v2 image has not been released or tested.
+The repacker no longer depends on `by-name`: the wrapper scans
+`/sys/block/mmcblk0/mmcblk0p*/uevent` for `PARTNAME=metadata`, creates the
+`/dev/block/mmcblk0pN` node with `mknod` from the sysfs `dev` file if needed,
+and falls back to `/dev/block/mmcblk0p55` (the verified unit-2 metadata
+partition). It tries `ext4` first, then `f2fs`, dumps pstore, dmesg and
+`/proc/cmdline`, syncs and unmounts before `exec /system/bin/init`.
+A pulled `sysdumpdb.bin` was also inspected: it has a dump report from the
+test time, but its decompressed kernel log is a 5.15.211 GrayRavens Oops, not
+a 7.1 log. The v2 image has not been released or tested.
+
+## Parsing a sysdumpdb dump
+
+`sysdumpdb` is not a filesystem. `scripts/parse-sysdumpdb.py` scans the raw
+image for zlib/gzip streams, decompresses them, and writes a report with the
+kernel version lines, panic/Oops/watchdog strings and all printable text:
+
+```sh
+adb shell su -c 'dd if=/dev/block/by-name/sysdumpdb of=/sdcard/sysdumpdb.bin'
+adb pull /sdcard/sysdumpdb.bin
+scripts/parse-sysdumpdb.py sysdumpdb.bin --out out/sysdumpdb-parse
+```
+
+The output contains `report.txt`, `strings.txt`, `interesting.txt` and one
+text file per unique decompressed stream under `streams/`.
 
 ## Flash (tester does this)
 

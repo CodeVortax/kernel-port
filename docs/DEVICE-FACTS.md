@@ -443,6 +443,14 @@ FT8057P-S node.  The vendor Hulk overlay includes five panel DTSIs
 (`icnl9916c_hjc_cd`, `icnl9916c_ld_hjc`, `icnl9916c_inx`, `ft8057p_ld`,
 `ft8057p_s_ld`).
 
+`vendor-kernel-5.15/arch/arm64/boot/dts/sprd/lcd/lcd_icnl9916c_inx_mipi_hd.dtsi`
+gives the unit-2 panel parameters: 168 MHz pixel clock, `hfp/hbp` 72/176,
+`vfp/vbp` 1020/248, hsync/vsync 4 (timing0), 4 lanes, RGB888, PHY bit clock
+1,008,000 kbps, `width-mm`/`height-mm` 0x47/0x9c.  Its init table starts
+`C1 00 f8 20 54 ...`; it has separate CABC off/UI/still/moving tables.  Panel
+power is I2C4 address `0x3e` (registers `00 01 03`, values `14 14 43`), and the
+DTSI has **no** reset GPIO or reset controller.
+
 ### Bootloader watchdog and `/memory` fixup (verified from the tester log)
 
 - LK boots with `sprdboot.wdten=e551` in the cmdline and logs `wdt was enabled

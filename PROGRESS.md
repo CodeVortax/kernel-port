@@ -5,7 +5,7 @@ see `AGENTS.md` for the rules.
 
 Status legend: `DONE` · `WIP` · `BLOCKED` · `TODO`
 
-Current date (UTC): **2026-12-19**
+Current date (UTC): **2026-12-20**
 
 ---
 
@@ -49,7 +49,8 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F20 | LK `/dtbo` overlay DTB compatibility | **DONE (static)** | `dtc -@` plus 63 overlay labels/phandles; stock overlay merges with `fdtoverlay` rc 0; overlay edits isolated in stubs, WCN overlay node disabled, mainline WCN/battery nodes separate; `check-hulk-dtb.py` CI/pack gate; hardware boot still Q47 |
 | F21 | Second-pass boot-log findings | **DONE (analysis)** | Tester unit reports `lcd_id=ID41 lcd_name=lcd_icnl9916c_inx_mipi_hd` (not FT8057P-S); HW watchdog reset confirmed pending after 190/190 `jump to kernel`; LK does patch `/memory`; `0xc175` = malformed `sprd,sc-id` DTB rejection. Step-B log confirms LK started the chainload image; Step-C log confirms the final C images (kernel 13,146,624 B, vendor dt 65,885 B) were loaded and started on slot A at 20:11:27. Neither LK log has kernel output or pstore; the C artifact remains unresolved (Q56). Panel + WDT driver changes not yet built |
 | F22 | Jolla C2 reference follow-ups (FGU/SD) | **DONE (static)** | FGU gets stock C51 `sprd,calib-resistance-micro-ohms = <5000>` (mainline driver probe requirement) and `power-supplies = <&sgm41512>`; `sdio0` enabled with stock C51 PHY delays/supplies and overlay `cd-gpios = <&eic_sync 35 ACTIVE_HIGH>`; DTB 66,201 B, 63 labels, `fdtoverlay` rc 0. ICNL9916C panel variant, ChipOne touch bus and modem/audio gaps audited in `docs/RESEARCH-NURA.md`; not built |
-| F23 | Pstore diagnostic vendor_boot | **WIP** | `scripts/make-pstore-diag-vendor-boot.sh` replaces the stock vendor ramdisk `/init` with a wrapper that copies `/sys/fs/pstore/*` + dmesg to `/metadata/pstore-diag` before exec'ing `/system/bin/init`; CI workflow `.github/workflows/pstore-diag.yml` (run `50500723085`) published pre-release `c51-pstore-diag-bundle-20261219`: `c51-pstore-diag-bundle.zip` 38,039,353 B sha256 `799ccd17…`, boot `609a7d52…`, vendor_boot `3c7429c7…`; tester started it 3× but `/metadata/pstore-diag` is absent and pstore empty; `sysdumpdb.bin` has a 00:42 report but only a 5.15 GrayRavens Oops. `metadata` = `mmcblk0p55`; repacker now falls back to that path (local v2 vendor_boot sha `fe031f93…`), not yet released |
+| F23 | Pstore diagnostic vendor_boot | **WIP** | `scripts/make-pstore-diag-vendor-boot.sh` replaces the stock vendor ramdisk `/init` with a wrapper that copies `/sys/fs/pstore/*` + dmesg to `/metadata/pstore-diag` before exec'ing `/system/bin/init`; CI workflow `.github/workflows/pstore-diag.yml` (run `50500723085`) published pre-release `c51-pstore-diag-bundle-20261219`: `c51-pstore-diag-bundle.zip` 38,039,353 B sha256 `799ccd17…`, boot `609a7d52…`, vendor_boot `3c7429c7…`; tester started it 3× but `/metadata/pstore-diag` is absent and pstore empty; `sysdumpdb.bin` has a 00:42 report but only a 5.15 GrayRavens Oops. `metadata` = `mmcblk0p55`; v2 repacker now scans sysfs for `PARTNAME=metadata`, creates the node, tries ext4 then f2fs, and `scripts/parse-sysdumpdb.py` extracts streams/strings (local v2 vendor_boot sha `fe031f93…`), not yet released or tested |
+| F24 | Boot watchdog keepalive + unit-2 panel DTB | **WIP** | `CONFIG_WATCHDOG`/`CONFIG_SPRD_WATCHDOG` enabled; patch `0006` detects the LK-enabled counter, sets `WDOG_HW_RUNNING`, reloads it and adds a ping op; patch `0007` adds the ChipOne ICNL9916C-INX driver (168 MHz, C51 timing0, vendor init/CABC tables, optional reset, optional i2c4 0x3e power); `ums9230-hulk-icnl9916c.dtb` builds beside `ums9230-hulk.dtb`; static checks green, CI/hardware not run |
 
 ---
 
@@ -83,6 +84,87 @@ evidence changes.
 | Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
 | Modem / camera / WiFi / GPU | 17 | **WIP** | The C51's WCN is **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`): live `sprd-marlin3` node uses `sdhci-name = <&sdio1>` with `sprd,sc2355-sdio-wifi` child and live `sdio1` is `sdio_wifi`; `sdio3` is eMMC. The earlier integrated-Marlin/SIPC claim came from the wrong dtbo entry (UIS7863 entry 0) and is retracted. `unisoc_wcn_boot` now includes the stage-2 polled SDIO transport (FBR sysaddr, func1 upload, reset release, CALI/ready), CI-green in run `49798598547`, plus default-off `gnss_readback`, `gnss_upload`/`gnss_start` and `pub_int_en0` AON pre-start mask gates; its DTS node and `sdio1` remain disabled; later commits have no hardware test yet. Vendor SDIO transport and the essential `0xf0f0f0f1 -> 0xf0f0f0f2 -> 0xf0f0f0ff` cali/ready handshake are verified against source and firmware; firmware delay/Q40 role are now resolved. GNSS firmware literal `0xabf4c` ↔ system `0x40aabf4c` confirms the DRAM window mapping, while zero-gap/tail writes (Q32) still need hardware. Camera/modem/ISP unstarted; 5.15 GKI modules cannot load on 7.1. |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
+
+---
+
+## 2026-12-20 — session 43: boot watchdog keepalive, pstore v2, unit-2 panel DTB
+
+**State:** Prepared the watchdog keepalive, the early-pstore capture fix and a
+second board DTB for the ChipOne ICNL9916C-INX panel.  No kernel build (Termux
+has no cross toolchain), no hardware test, no flash and no push/release.
+
+### Changed
+
+- `overlay/arch/arm64/configs/ums9230-hulk.fragment`: adds
+  `CONFIG_WATCHDOG`, `CONFIG_WATCHDOG_HANDLE_BOOT_ENABLED`,
+  `CONFIG_SPRD_WATCHDOG` and
+  `CONFIG_DRM_PANEL_CHIPONE_ICNL9916C_INX_720_1600`.
+- `overlay/patches/0006-watchdog-sprd-handle-boot-enabled.patch` (new):
+  `sprd_wdt_probe()` checks `SPRD_WDT_CNT_EN_BIT`; if LK already started the
+  timer it sets `WDOG_HW_RUNNING`, reloads the DT timeout and clears stale
+  reset/interrupt bits.  Adds a `ping` op so the watchdog core keeps the
+  boot-enabled timer alive until userspace opens `/dev/watchdog`.
+- `overlay/patches/0007-drm-panel-add-chipone-icnl9916c-inx.patch` (new):
+  adds `panel-chipone-icnl9916c-inx-720x1600.c`,
+  `CONFIG_DRM_PANEL_CHIPONE_ICNL9916C_INX_720_1600` and its Makefile entry.
+  The driver uses the C51 vendor parameters (168 MHz, hfp/hbp 72/176,
+  vfp/vbp 1020/248, 4 lanes RGB888, 1.008 Gbps HS), the exact vendor init and
+  CABC tables, optional `reset-gpios`/`resets`, and optional I2C4 0x3e power
+  writes.  `probe()` succeeds without any reset source.
+- `overlay/arch/arm64/boot/dts/sprd/ums9230-hulk.dts`: labels the DSI panel
+  node `dsi_panel` so the variant DTB can override only its compatible.
+- `overlay/arch/arm64/boot/dts/sprd/ums9230-hulk-icnl9916c.dts` (new):
+  includes the FT8057P-S board DTS, switches the panel to
+  `chipone,icnl9916c-inx-720x1600-panel`, enables `i2c4` and points the panel
+  at `panel-power-i2c = <&i2c4>` / address `0x3e`.
+- `.github/workflows/build-ums9230-fork.yml`: builds both DTBs with `-@`,
+  verifies both root properties and both 63-label overlay symbol sets, gates
+  the watchdog and ICNL9916C configs, and uploads both DTBs.
+- `scripts/make-pstore-diag-vendor-boot.sh`: the wrapper now finds
+  `metadata` from `/sys/block/mmcblk0/mmcblk0p*/uevent`
+  (`PARTNAME=metadata`), `mknod`s the device from sysfs when needed, falls
+  back to `mmcblk0p55`, mounts ext4 then f2fs, dumps pstore + dmesg +
+  `/proc/cmdline`, syncs and unmounts before `exec /system/bin/init`.
+- `scripts/parse-sysdumpdb.py` (new): offline scanner for the raw 10 MiB
+  sysdumpdb image (zlib/gzip streams, kernel version, panic/watchdog strings,
+  per-stream text output).
+- `docs/PSTORE-DIAG.md`, `docs/DEVICE-FACTS.md`: v2 wrapper behaviour,
+  sysdumpdb parsing and the ICNL9916C-INX vendor parameters.
+
+### Verification (static, no build)
+
+- `patch --dry-run -p1` succeeds for 0006 and 0007 against a base tree
+  populated with `drivers/watchdog/sprd_wdt.c` and
+  `drivers/gpu/drm/panel/{Kconfig,Makefile}` from `fork-base-src` (the
+  checkout is sparse, so the files were read with `git show`).
+- `gcc -E ... -D__DTS__` + `dtc -@` builds both
+  `ums9230-hulk.dtb` (66,261 B) and `ums9230-hulk-icnl9916c.dtb` (66,330 B);
+  only the pre-existing dtsi warnings appear.
+- `check-hulk-dtb.py --symbols-file` passes on both (63 labels); with
+  `--overlay work/hulk.dtbo`, `fdtoverlay` exits 0 on both (merged trees
+  143,797 B / 143,870 B).
+- `fdtget` confirms `sprd,sc-id = "ums9230 1000 1000"` on both, the FT8057P-S
+  compatible on `ums9230-hulk.dtb`, the ICNL9916C-INX compatible on
+  `ums9230-hulk-icnl9916c.dtb`, and `i2c4` `okay` only in the latter.
+- `sh -n` on the repacker and on the extracted `/init` wrapper;
+  `python3 -m py_compile scripts/parse-sysdumpdb.py`; the parser was also run
+  on a synthetic dump containing a zlib-compressed kernel log; `git diff
+  --check` is clean.
+
+### Next (build/test)
+
+1. Let CI build both DTBs; check `CONFIG_SPRD_WATCHDOG=y` and
+   `CONFIG_DRM_PANEL_CHIPONE_ICNL9916C_INX_720_1600=y` in the uploaded
+   `.config`.
+2. Unit 2 (ID41): package with the ICNL DTB, e.g.
+   `scripts/package-wcn-test.sh --kernel Image --dtb ums9230-hulk-icnl9916c.dtb --vendor-boot vendor_boot.img`.
+   Unit 1 (ID23) keeps `ums9230-hulk.dtb`.  Flash only `boot`/`vendor_boot`.
+3. After boot, check `dmesg | grep -iE 'watchdog|icnl9916'`, the panel output
+   and `/sys/class/watchdog/watchdog0/state`; the expected result is no reset
+   after the former watchdog interval.
+4. Rebuild the pstore diagnostic vendor_boot with the v2 repacker, flash it
+   with the matching boot image, then pull `/metadata/pstore-diag` and any
+   `sysdumpdb` dump; parse the latter with `scripts/parse-sysdumpdb.py`.
 
 ---
 

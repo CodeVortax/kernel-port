@@ -124,39 +124,72 @@ diag_mount=
 if [ -d /metadata ] && grep -q ' /metadata ' /proc/mounts; then
 	diag_mount=/metadata
 else
-	mkdir -p /mnt/pstore-diag
-	# by-name is created by Android init/ueventd, which has not run yet.
-	# mmcblk0p55 is the verified unit-2 metadata partition; the by-name
-	# path is tried first so other units/firmware still work.
-	for dev in /dev/block/by-name/metadata /dev/block/mmcblk0p55; do
-		[ -e "$dev" ] || continue
-		if mount -t f2fs -o rw "$dev" /mnt/pstore-diag 2>/dev/null ||
-		   mount -t ext4 -o rw "$dev" /mnt/pstore-diag 2>/dev/null; then
-			diag_mount=/mnt/pstore-diag
-			break
-		fi
+	mkdir -p /dev/block /mnt/pstore-diag
+
+	# Android ueventd has not run yet, so /dev/block/by-name does not
+	# exist.  Ask the kernel's sysfs uevent files for the metadata
+	# partition and create the device node ourselves if devtmpfs did not.
+	make_dev() {
+		dev=$1
+		sysdev=$2
+		[ -e "$dev" ] && return 0
+		[ -r "$sysdev/dev" ] || return 1
+		set -- $(cat "$sysdev/dev")
+		mknod "$dev" b "$1" "$2"
+	}
+
+	metadata_dev=
+	for uevent in /sys/block/mmcblk0/mmcblk0p*/uevent; do
+		[ -f "$uevent" ] || continue
+		grep -q '^PARTNAME=metadata$' "$uevent" || continue
+		sysdev=${uevent%/uevent}
+		metadata_dev=/dev/block/$(basename "$sysdev")
+		make_dev "$metadata_dev" "$sysdev" || metadata_dev=
+		break
 	done
+	# Unit-2 fallback when sysfs is unavailable (metadata = mmcblk0p55).
+	if [ -z "$metadata_dev" ]; then
+		metadata_dev=/dev/block/mmcblk0p55
+		make_dev "$metadata_dev" /sys/block/mmcblk0/mmcblk0p55 ||
+			metadata_dev=
+	fi
+	# by-name may exist on a later boot with ueventd already running.
+	if [ -z "$metadata_dev" ] && [ -e /dev/block/by-name/metadata ]; then
+		metadata_dev=/dev/block/by-name/metadata
+	fi
+
+	if [ -n "$metadata_dev" ]; then
+		for fs in ext4 f2fs; do
+			if mount -t "$fs" -o rw "$metadata_dev" /mnt/pstore-diag 2>/dev/null; then
+				diag_mount=/mnt/pstore-diag
+				break
+			fi
+		done
+	fi
 fi
 
 if [ -n "$diag_mount" ]; then
 	dest="$diag_mount/pstore-diag"
-	rm -rf "$dest"
 	mkdir -p "$dest"
 	{
 		echo "copied at: $(date)"
+		echo "metadata: ${metadata_dev:-already mounted}"
 		echo "cmdline:"
 		cat /proc/cmdline 2>/dev/null
 		echo
 		echo "pstore files:"
 		ls -la /sys/fs/pstore 2>/dev/null
 	} > "$dest/status.txt"
+	cat /proc/cmdline > "$dest/cmdline.txt" 2>/dev/null
 	for f in /sys/fs/pstore/*; do
 		[ -f "$f" ] || continue
 		cat "$f" > "$dest/$(basename "$f")" 2>/dev/null
 	done
 	dmesg > "$dest/dmesg.txt" 2>/dev/null
 	sync
-	[ "$diag_mount" = /metadata ] || umount "$diag_mount" 2>/dev/null
+	if [ "$diag_mount" != /metadata ]; then
+		umount "$diag_mount" 2>/dev/null || umount -l "$diag_mount" 2>/dev/null
+	fi
 	echo "pstore-diag: wrote to $dest" > /dev/kmsg 2>/dev/null
 else
 	echo "pstore-diag: metadata mount failed" > /dev/kmsg 2>/dev/null
