@@ -1,5 +1,38 @@
---- a/arch/arm64/boot/dts/sprd/ums9230.dtsi	2026-12-19 00:40:02.651861461 +0200
-+++ b/arch/arm64/boot/dts/sprd/ums9230.dtsi	2026-12-19 00:40:02.839861461 +0200
+diff --git a/arch/arm64/boot/dts/sprd/ums9230-reeder-s19mps.dts b/arch/arm64/boot/dts/sprd/ums9230-reeder-s19mps.dts
+index 5561dd6..8efa086 100644
+--- a/arch/arm64/boot/dts/sprd/ums9230-reeder-s19mps.dts
++++ b/arch/arm64/boot/dts/sprd/ums9230-reeder-s19mps.dts
+@@ -23,7 +23,7 @@
+ 		mmc0 = &sdio0;
+ 		i2c0 = &i2c0;
+ 		i2c1 = &i2c1;
+-		i2c2 = &i2c2;
++		i2c2 = &i2c2_main;
+ 		i2c3 = &i2c3;
+ 		i2c4 = &i2c4;
+ 		i2c5 = &i2c5;
+@@ -248,7 +248,7 @@
+ 	status = "okay";
+ };
+ 
+-&hsphy {
++&hsphy_main {
+ 	phy-supply = <&vddusb33>;
+ 	status = "okay";
+ };
+@@ -515,7 +515,7 @@
+ 	status = "okay";
+ };
+ 
+-&usb {
++&usb_main {
+ 	dr_mode = "otg";
+ 	usb-role-switch;
+ 	role-switch-default-mode = "peripheral";
+diff --git a/arch/arm64/boot/dts/sprd/ums9230.dtsi b/arch/arm64/boot/dts/sprd/ums9230.dtsi
+index 9bf35dc..923e11f 100644
+--- a/arch/arm64/boot/dts/sprd/ums9230.dtsi
++++ b/arch/arm64/boot/dts/sprd/ums9230.dtsi
 @@ -553,7 +553,7 @@
  			status = "disabled";
  		};

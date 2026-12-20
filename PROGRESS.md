@@ -111,6 +111,10 @@ has no cross toolchain), no hardware test, no flash and no push/release.
   vfp/vbp 1020/248, 4 lanes RGB888, 1.008 Gbps HS), the exact vendor init and
   CABC tables, optional `reset-gpios`/`resets`, and optional I2C4 0x3e power
   writes.  `probe()` succeeds without any reset source.
+- `overlay/patches/0005-dts-rename-hulk-overlay-target-labels.patch`:
+  regenerated to also update `ums9230-reeder-s19mps.dts` (`&hsphy`, `&usb`,
+  `i2c2` alias) for the renamed `hsphy_main`/`usb_main`/`i2c2_main` labels;
+  without this the fork's `dtbs` target fails on the Reeder board.
 - `overlay/arch/arm64/boot/dts/sprd/ums9230-hulk.dts`: labels the DSI panel
   node `dsi_panel` so the variant DTB can override only its compatible.
 - `overlay/arch/arm64/boot/dts/sprd/ums9230-hulk-icnl9916c.dts` (new):
@@ -133,10 +137,11 @@ has no cross toolchain), no hardware test, no flash and no push/release.
 
 ### Verification (static, no build)
 
-- `patch --dry-run -p1` succeeds for 0006 and for 0007 applied **after**
-  0001 (the first CI attempt caught that 0001 shifts the panel
-  Kconfig/Makefile context); the base files were read from the sparse
-  `fork-base-src` with `git show`.
+- Patches apply sequentially (`0001 -> 0005 -> 0006 -> 0007`) in a subset
+  tree: 0001 shifts the panel Kconfig/Makefile context for 0007, and 0005
+  now also renames the Reeder DTS references so the fork's `dtbs` target no
+  longer fails on `ums9230-reeder-s19mps.dts`.  Base files came from the
+  sparse `fork-base-src` via `git show`.
 - `gcc -E ... -D__DTS__` + `dtc -@` builds both
   `ums9230-hulk.dtb` (66,261 B) and `ums9230-hulk-icnl9916c.dtb` (66,330 B);
   only the pre-existing dtsi warnings appear.
