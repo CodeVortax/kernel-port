@@ -62,11 +62,14 @@ jobs:
           # LK applies the stock Hulk /dtbo overlay before boot; -@ emits
           # __symbols__ so every overlay __fixups__ label can be resolved.
           for dtb in ums9230-hulk.dtb ums9230-hulk-icnl9916c.dtb; do
+            stem=${dtb%.dtb}
             grep -q "[[:space:]]$dtb\$" kernel/arch/arm64/boot/dts/sprd/Makefile || \
               echo "dtb-\$(CONFIG_ARCH_SPRD) += $dtb" \
                 >> kernel/arch/arm64/boot/dts/sprd/Makefile
-            grep -q "DTC_FLAGS_$dtb" kernel/arch/arm64/boot/dts/sprd/Makefile || \
-              echo "DTC_FLAGS_$dtb := -@" \
+            # kbuild keys this on target-stem (basename, no .dtb): see
+            # scripts/Makefile.lib DTC_FLAGS_$(target-stem).
+            grep -q "DTC_FLAGS_$stem" kernel/arch/arm64/boot/dts/sprd/Makefile || \
+              echo "DTC_FLAGS_$stem := -@" \
                 >> kernel/arch/arm64/boot/dts/sprd/Makefile
           done
           test -f kernel/arch/arm64/boot/dts/sprd/ums9230-hulk-icnl9916c.dts

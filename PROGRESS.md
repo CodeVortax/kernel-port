@@ -121,9 +121,10 @@ has no cross toolchain), no hardware test, no flash and no push/release.
   includes the FT8057P-S board DTS, switches the panel to
   `chipone,icnl9916c-inx-720x1600-panel`, enables `i2c4` and points the panel
   at `panel-power-i2c = <&i2c4>` / address `0x3e`.
-- `.github/workflows/build-ums9230-fork.yml`: builds both DTBs with `-@`,
-  verifies both root properties and both 63-label overlay symbol sets, gates
-  the watchdog and ICNL9916C configs, and uploads both DTBs.
+- `.github/workflows/build-ums9230-fork.yml`: builds both DTBs with `-@`
+  (`DTC_FLAGS_<target-stem>`, i.e. no `.dtb` suffix), verifies both root
+  properties and both 63-label overlay symbol sets, gates the watchdog and
+  ICNL9916C configs, and uploads both DTBs.
 - `scripts/make-pstore-diag-vendor-boot.sh`: the wrapper now finds
   `metadata` from `/sys/block/mmcblk0/mmcblk0p*/uevent`
   (`PARTNAME=metadata`), `mknod`s the device from sysfs when needed, falls
