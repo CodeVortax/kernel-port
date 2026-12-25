@@ -638,13 +638,20 @@
  * 6H10 board and is not evidence for this phone.
  *
  * The integrated SIPC WCN node in ums9230.dtsi stays disabled; C51 uses
- * only this external SDIO Marlin3 Lite node.  On this readback-test branch
- * sdio1 and the node are enabled for the polled SDIO transport/GNSS readback
+ * only this external SDIO Marlin3 Lite node.  On this open-source driver
+ * branch sdio1 and the node are enabled for the SDIO transport/GNSS readback
  * probe; firmware upload, core start and the PUB_INT_EN0 pre-start gate stay
- * behind off-by-default module parameters.
+ * behind off-by-default module parameters.  The WCN driver requests the card
+ * scan after power-on and patch 0008 stops the SDIO-only host from polling a
+ * powered-off chip.
  */
 &sdio1 {
-	/* WCN readback test: let the MMC core find the freshly powered card. */
+	/*
+	 * WCN readback test: the WCN driver powers the chip and requests the
+	 * scan with mmc_detect_change().  broken-cd stays as a polling fallback
+	 * for a kernel without patch 0008; on this SDIO-only host the patch
+	 * clears MMC_CAP_NEEDS_POLL before the host is added.
+	 */
 	status = "okay";
 	broken-cd;
 	bus-width = <4>;

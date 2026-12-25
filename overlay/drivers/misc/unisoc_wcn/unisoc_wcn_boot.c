@@ -19,10 +19,12 @@
  *   - requests and validates the raw Cortex-M images (wcnmodem.bin and
  *     gnssmodem.bin) and logs their vector-table metadata and version tags.
  *
- *   - options: polled SDIO boot transport for sdio1: system-address window
- *     set through function-0 FBR 0x15c..0x15f, func-1 CMD53 data window
- *     (address 0x0f), WCN image upload to system 0x40500000, Cortex-M reset
- *     release, the CALI handshake and the ready poll at 0x405e73b0;
+ *   - options: SDIO boot transport for sdio1: requests the card scan once the
+ *     chip is powered, sets the system-address window through function-0 FBR
+ *     0x15c..0x15f using the public sdio_f0 helpers, streams through the
+ *     function-1 CMD53 data window (address 0x0f), uploads the WCN image to
+ *     system 0x40500000, releases the Cortex-M reset, runs the CALI handshake
+ *     and polls for ready at 0x405e73b0;
  *   - an optional guarded GNSS power-domain open/readback probe;
  *   - optional default-off GNSS upload and start gates that mirror the vendor
  *     request_firmware path (full linear raw image to system 0x40a50000),
@@ -46,6 +48,7 @@
 #include <linux/errno.h>
 #include <linux/firmware.h>
 #include <linux/gpio/consumer.h>
+#include <linux/jiffies.h>
 #include <linux/kernel.h>
 #include <linux/mmc/card.h>
 #include <linux/mmc/host.h>
@@ -200,10 +203,12 @@ struct unisoc_wcn {
 	const char *gnss_fw_name;
 	struct device_node *host_np; /* sdhci-name phandle (sdio1) */
 	struct sdio_func *func1;
-	struct sdio_func *func0; /* stub: num = 0, see unisoc_wcn_sdio_probe() */
+	struct mmc_host *mmc_host; /* pinned host for mmc_detect_change() */
 	void *bounce;
 	size_t bounce_size;
 	struct work_struct boot_work;
+	struct delayed_work scan_work;
+	unsigned int scan_retries;
 	bool boot_attempted;
 	bool gnss_domain_open;
 	bool removing;
@@ -698,32 +703,32 @@ static int unisoc_wcn_load_image(struct unisoc_wcn *wcn, const char *name,
 /* ------------------------------------------------------------------ */
 
 /*
- * Function-0 access.  The vendor driver reaches the chip's system-address
- * registers (FBR 0x15c..0x15f), the slave-IRQ enable (0x1ca) and the CCCR
- * abort register (0x06) with sdio_readb()/sdio_writeb() on a *copy* of the
- * function-1 struct whose ->num was forced to 0 (sdiohal_get_dev_func()).
- * Mainline's sdio_f0_writeb() only accepts 0xf0..0xff, and mmc_io_rw_direct()
- * is core-private, so the same idea is used here with a minimal stub: the
- * public helpers only look at ->card and ->num.  Review item (Q37): confirm
- * this against the exact 7.1 sdio_writeb()/sdio_claim_host() implementation,
- * or replace it by a small mmc-core helper.
+ * Function-0 access.  The Marlin3 Lite function reports 0x0000:0x0000 and
+ * its boot protocol needs function-0 writes outside the vendor CCCR window:
+ * the system-address FBR bytes 0x15c..0x15f, the AON PUB_INT_EN0 byte at
+ * 0x1c0 and the CCCR I/O abort register 0x06.  unisoc_wcn_sdio_probe() marks
+ * the card with MMC_QUIRK_LENIENT_FN0, so the public sdio_f0_readb()/
+ * sdio_f0_writeb() helpers accept those addresses.  No fake struct sdio_func
+ * or private mmc_io_rw_direct() is needed (closes Q37).
  */
 static int unisoc_wcn_set_sysaddr(struct unisoc_wcn *wcn, u32 addr)
 {
+	struct sdio_func *f = wcn->func1;
 	int i, err = 0;
 
 	for (i = 0; i < 4 && !err; i++)
-		sdio_writeb(wcn->func0, (addr >> (8 * i)) & 0xff,
-			    WCN_SDIO_FBR_SYSADDR0 + i, &err);
+		sdio_f0_writeb(f, (addr >> (8 * i)) & 0xff,
+			       WCN_SDIO_FBR_SYSADDR0 + i, &err);
 	return err;
 }
 
 static void unisoc_wcn_sdio_abort(struct unisoc_wcn *wcn)
 {
+	struct sdio_func *f = wcn->func1;
 	int err = 0;
 
 	/* CCCR I/O abort for function 1 (vendor sdiohal_abort()). */
-	sdio_writeb(wcn->func0, 0x01, WCN_SDIO_CCCR_ABORT, &err);
+	sdio_f0_writeb(f, 0x01, WCN_SDIO_CCCR_ABORT, &err);
 	dev_warn(wcn->dev, "SDIO abort issued (err %d)\n", err);
 }
 
@@ -832,13 +837,13 @@ static int unisoc_wcn_pub_int_en0_set(struct unisoc_wcn *wcn, u8 mask,
 	int ret = 0;
 
 	sdio_claim_host(f);
-	before = sdio_readb(wcn->func0, WCN_AON_PUB_INT_EN0, &ret);
+	before = sdio_f0_readb(f, WCN_AON_PUB_INT_EN0, &ret);
 	if (!ret) {
 		after = before | mask;
-		sdio_writeb(wcn->func0, after, WCN_AON_PUB_INT_EN0, &ret);
+		sdio_f0_writeb(f, after, WCN_AON_PUB_INT_EN0, &ret);
 		if (!ret)
-			readback = sdio_readb(wcn->func0, WCN_AON_PUB_INT_EN0,
-					      &ret);
+			readback = sdio_f0_readb(f, WCN_AON_PUB_INT_EN0,
+						 &ret);
 	}
 	if (ret) {
 		dev_err(wcn->dev,
@@ -898,16 +903,16 @@ static void unisoc_wcn_do_readback(struct unisoc_wcn *wcn)
 			 regs[i].addr, v, regs[i].name);
 	}
 	sdio_claim_host(wcn->func1);
-	aon_pub_int_en0 = sdio_readb(wcn->func0, WCN_AON_PUB_INT_EN0,
-				     &aon_ret);
+	aon_pub_int_en0 = sdio_f0_readb(wcn->func1, WCN_AON_PUB_INT_EN0,
+					&aon_ret);
 	sdio_release_host(wcn->func1);
 	if (aon_ret)
 		dev_warn(wcn->dev,
-			 "readback func0 AON PUB_INT_EN0 (0x%03x) failed: %d\n",
+			 "readback function-0 AON PUB_INT_EN0 (0x%03x) failed: %d\n",
 			 WCN_AON_PUB_INT_EN0, aon_ret);
 	else
 		dev_info(wcn->dev,
-			 "readback func0 AON PUB_INT_EN0 (0x%03x) = 0x%02x\n",
+			 "readback function-0 AON PUB_INT_EN0 (0x%03x) = 0x%02x\n",
 			 WCN_AON_PUB_INT_EN0, aon_pub_int_en0);
 	if (!unisoc_wcn_dt_read(wcn, WCN_M3L_SYNC_ADDR, sync, sizeof(sync)))
 		dev_info(wcn->dev, "readback sync area: %*ph\n",
@@ -1406,6 +1411,83 @@ static void unisoc_wcn_boot_work(struct work_struct *work)
 	dev_info(wcn->dev, "WCN boot %s\n", ret ? "FAILED" : "complete");
 }
 
+#define WCN_SCAN_RETRIES 100U
+#define WCN_SCAN_DELAY_MS 50U
+
+/*
+ * The SDIO-only sdio1 controller clears MMC_CAP_NEEDS_POLL, so no card scan
+ * happens unless the WCN driver requests one after power-on.  Find the
+ * mmc_host class device that sdhci-sprd created under our sdhci-name phandle
+ * without including an SDHCI-private header.  The returned mmc_host carries
+ * a device reference owned by the caller.
+ */
+static int unisoc_wcn_match_mmc_host(struct device *dev, const void *data)
+{
+	const char *name;
+
+	(void)data;
+	if (!dev->class)
+		return 0;
+	name = dev_name(dev);
+	if (!name || !strstarts(name, "mmc"))
+		return 0;
+	return name[3] >= '0' && name[3] <= '9';
+}
+
+static struct mmc_host *unisoc_wcn_get_mmc_host(struct unisoc_wcn *wcn)
+{
+	struct platform_device *pdev;
+	struct device *child;
+
+	if (!wcn->host_np)
+		return NULL;
+
+	pdev = of_find_device_by_node(wcn->host_np);
+	if (!pdev)
+		return NULL;
+
+	child = device_find_child(&pdev->dev, NULL,
+				  unisoc_wcn_match_mmc_host);
+	put_device(&pdev->dev);
+	if (!child)
+		return NULL;
+
+	return container_of(child, struct mmc_host, class_dev);
+}
+
+static void unisoc_wcn_scan_work(struct work_struct *work)
+{
+	struct unisoc_wcn *wcn = container_of(to_delayed_work(work),
+					      struct unisoc_wcn, scan_work);
+	struct mmc_host *host;
+
+	host = unisoc_wcn_get_mmc_host(wcn);
+	if (!host) {
+		if (wcn->scan_retries++ < WCN_SCAN_RETRIES) {
+			schedule_delayed_work(&wcn->scan_work,
+					      msecs_to_jiffies(WCN_SCAN_DELAY_MS));
+			return;
+		}
+		dev_warn(wcn->dev,
+			 "sdhci-name phandle has no mmc host after %u retries; SDIO card scan not requested\n",
+			 WCN_SCAN_RETRIES);
+		return;
+	}
+
+	if (wcn->mmc_host && wcn->mmc_host != host) {
+		put_device(&wcn->mmc_host->class_dev);
+		wcn->mmc_host = NULL;
+	}
+	if (wcn->mmc_host)
+		put_device(&host->class_dev);
+	else
+		wcn->mmc_host = host;
+
+	dev_info(wcn->dev, "requesting SDIO card scan on %s\n",
+		 mmc_hostname(wcn->mmc_host));
+	mmc_detect_change(wcn->mmc_host, 0);
+}
+
 static int unisoc_wcn_sdio_probe(struct sdio_func *func,
 				 const struct sdio_device_id *id)
 {
@@ -1437,18 +1519,24 @@ static int unisoc_wcn_sdio_probe(struct sdio_func *func,
 		goto out_wcn;
 	}
 
-	wcn->func0 = kzalloc(sizeof(*wcn->func0), GFP_KERNEL);
 	wcn->bounce_size = WCN_SDIO_BOUNCE_64K;
 	wcn->bounce = kmalloc(wcn->bounce_size, GFP_KERNEL);
 	if (!wcn->bounce) {
 		wcn->bounce_size = WCN_SDIO_BOUNCE_32K;
 		wcn->bounce = kmalloc(wcn->bounce_size, GFP_KERNEL);
 	}
-	if (!wcn->func0 || !wcn->bounce) {
+	if (!wcn->bounce) {
 		ret = -ENOMEM;
 		goto err_free;
 	}
-	wcn->func0->card = func->card; /* ->num stays 0 */
+
+	/*
+	 * The chip reports SDIO ID 0000:0000 and the boot protocol needs
+	 * function-0 writes at 0x15c..0x15f, 0x1c0 and 0x06.  Mark the card
+	 * lenient so the public sdio_f0_readb()/sdio_f0_writeb() helpers
+	 * permit those addresses; no fake struct sdio_func is needed.
+	 */
+	func->card->quirks |= MMC_QUIRK_LENIENT_FN0;
 
 	sdio_claim_host(func);
 	ret = sdio_enable_func(func);
@@ -1486,9 +1574,7 @@ static int unisoc_wcn_sdio_probe(struct sdio_func *func,
 	return 0;
 
 err_free:
-	kfree(wcn->func0);
 	kfree(wcn->bounce);
-	wcn->func0 = NULL;
 	wcn->bounce = NULL;
 out_wcn:
 	mutex_unlock(&wcn->lock);
@@ -1513,9 +1599,7 @@ static void unisoc_wcn_sdio_remove(struct sdio_func *func)
 	if (ret)
 		dev_warn(wcn->dev, "sdio_disable_func failed: %d\n", ret);
 	wcn->func1 = NULL;
-	kfree(wcn->func0);
 	kfree(wcn->bounce);
-	wcn->func0 = NULL;
 	wcn->bounce = NULL;
 	wcn->boot_attempted = false;
 	wcn->gnss_domain_open = false;
@@ -1542,6 +1626,7 @@ static int unisoc_wcn_probe(struct platform_device *pdev)
 	struct unisoc_wcn *wcn;
 	const char *wcn_fw_name = "wcnmodem.bin";
 	const char *gnss_fw_name = "gnssmodem.bin";
+	bool scan_after_power = false;
 	int ret;
 
 	wcn = devm_kzalloc(dev, sizeof(*wcn), GFP_KERNEL);
@@ -1551,6 +1636,7 @@ static int unisoc_wcn_probe(struct platform_device *pdev)
 	wcn->dev = dev;
 	mutex_init(&wcn->lock);
 	INIT_WORK(&wcn->boot_work, unisoc_wcn_boot_work);
+	INIT_DELAYED_WORK(&wcn->scan_work, unisoc_wcn_scan_work);
 	platform_set_drvdata(pdev, wcn);
 
 	ret = unisoc_wcn_get_regulator(dev, "dcxo18", &wcn->dcxo18);
@@ -1680,16 +1766,25 @@ static int unisoc_wcn_probe(struct platform_device *pdev)
 		ret = unisoc_wcn_power_on(wcn);
 		if (ret)
 			dev_err(dev, "auto power-on failed: %d\n", ret);
+		else if (sdio_transport && wcn->host_np)
+			scan_after_power = true;
 	}
 
 	mutex_lock(&unisoc_wcn_instance_lock);
 	WRITE_ONCE(g_wcn, wcn);
 	mutex_unlock(&unisoc_wcn_instance_lock);
+
 	dev_info(
 		dev,
 		"WCN boot driver ready (sdio_transport=%d auto_power=%d pub_int_en0=%d gnss_upload=%d gnss_start=%d upload=%d start=%d)\n",
 		sdio_transport, auto_power, pub_int_en0, gnss_upload,
 		gnss_start, upload_firmware, start_core);
+
+	/* Publish g_wcn before scanning so an immediate SDIO probe can bind. */
+	if (scan_after_power) {
+		wcn->scan_retries = 0;
+		schedule_delayed_work(&wcn->scan_work, 0);
+	}
 	return 0;
 }
 
@@ -1701,6 +1796,11 @@ static void unisoc_wcn_remove(struct platform_device *pdev)
 	mutex_lock(&unisoc_wcn_instance_lock);
 	WRITE_ONCE(g_wcn, NULL);
 	cancel_work_sync(&wcn->boot_work);
+	cancel_delayed_work_sync(&wcn->scan_work);
+	if (wcn->mmc_host) {
+		put_device(&wcn->mmc_host->class_dev);
+		wcn->mmc_host = NULL;
+	}
 
 	mutex_lock(&wcn->lock);
 	wcn->removing = true;

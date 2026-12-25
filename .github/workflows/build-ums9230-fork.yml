@@ -82,6 +82,7 @@ jobs:
           test -f kernel/drivers/gpu/drm/panel/panel-focaltech-ft8057p-s-720x1600.c
           grep -q 'panel-focaltech-ft8057p-s-720x1600.o' \
             kernel/drivers/gpu/drm/panel/Makefile
+          grep -q 'MMC_CAP2_NO_SD' kernel/drivers/mmc/host/sdhci-sprd.c
           git -C kernel status --short
 
       - name: Toolchain
