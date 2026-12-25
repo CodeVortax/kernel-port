@@ -68,6 +68,8 @@
 #include <linux/unaligned.h>
 #include <linux/workqueue.h>
 
+#include "unisoc_wcn_core.h"
+
 #define UNISOC_WCN_DRV_NAME "unisoc-wcn-boot"
 
 /*
@@ -91,6 +93,8 @@
 #define WCN_SDIO_BLKSZ 840u /* SDIOHAL_BLK_SIZE */
 #define WCN_SDIO_BYTE_MAX 512u /* vendor max_bytes() ceiling */
 #define WCN_SDIO_DT_ADDR 0x0f /* SDIOHAL_DT_MODE_ADDR */
+#define WCN_SDIO_PKT_ADDR 0x20 /* SDIOHAL_PACKET_MODE_ADDR */
+#define WCN_SDIO_PKT_MAX (256u * 1024u)
 #define WCN_SDIO_FBR_SYSADDR0 0x15c /* ..0x15f, accessed as "function 0" */
 #define WCN_SDIO_CCCR_ABORT 0x06
 #define WCN_SDIO_BOUNCE_64K (64u * 1024u)
@@ -164,6 +168,7 @@ struct unisoc_wcn_pmic_bound {
 struct unisoc_wcn {
 	struct device *dev;
 	struct mutex lock;
+	struct mutex transport_lock;
 
 	struct regulator *dcxo18;
 	struct regulator *dvdd12;
@@ -876,6 +881,259 @@ static int unisoc_wcn_writel(struct unisoc_wcn *wcn, u32 addr, u32 val)
 	return ret;
 }
 
+/* ------------------------------------------------------------------ */
+/* Transport hooks for the open WCN service core                      */
+/* ------------------------------------------------------------------ */
+
+int unisoc_wcn_transport_is_ready(void)
+{
+	struct unisoc_wcn *wcn = READ_ONCE(g_wcn);
+
+	return wcn && READ_ONCE(wcn->func1);
+}
+EXPORT_SYMBOL_GPL(unisoc_wcn_transport_is_ready);
+
+static int unisoc_wcn_desc_irq(struct gpio_desc *desc)
+{
+	int irq;
+
+	if (!desc)
+		return -ENODEV;
+	irq = gpiod_to_irq(desc);
+	if (irq < 0)
+		return irq;
+	if (!irq)
+		return -ENODEV;
+	return irq;
+}
+
+int unisoc_wcn_transport_get_irqs(unsigned int *wake_irq,
+				  unsigned int *pub_irq)
+{
+	struct unisoc_wcn *wcn = READ_ONCE(g_wcn);
+	int wake;
+	int pub;
+
+	if (!wake_irq || !pub_irq)
+		return -EINVAL;
+	if (!wcn)
+		return -ENODEV;
+
+	wake = unisoc_wcn_desc_irq(wcn->gpio_wakeup_ap);
+	if (wake < 0)
+		return wake;
+	pub = unisoc_wcn_desc_irq(wcn->gpio_irq_ap);
+	if (pub < 0)
+		return pub;
+	if (wake == pub)
+		return -EINVAL;
+
+	*wake_irq = (unsigned int)wake;
+	*pub_irq = (unsigned int)pub;
+	return 0;
+}
+EXPORT_SYMBOL_GPL(unisoc_wcn_transport_get_irqs);
+
+int unisoc_wcn_transport_readl(u32 addr, u32 *val)
+{
+	struct unisoc_wcn *wcn = READ_ONCE(g_wcn);
+	int ret;
+
+	if (!val)
+		return -EINVAL;
+	if (!wcn)
+		return -ENODEV;
+
+	mutex_lock(&wcn->transport_lock);
+	if (!READ_ONCE(wcn->func1))
+		ret = -ENODEV;
+	else
+		ret = unisoc_wcn_readl(wcn, addr, val);
+	mutex_unlock(&wcn->transport_lock);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(unisoc_wcn_transport_readl);
+
+int unisoc_wcn_transport_writel(u32 addr, u32 val)
+{
+	struct unisoc_wcn *wcn = READ_ONCE(g_wcn);
+	int ret;
+
+	if (!wcn)
+		return -ENODEV;
+
+	mutex_lock(&wcn->transport_lock);
+	if (!READ_ONCE(wcn->func1))
+		ret = -ENODEV;
+	else
+		ret = unisoc_wcn_writel(wcn, addr, val);
+	mutex_unlock(&wcn->transport_lock);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(unisoc_wcn_transport_writel);
+
+int unisoc_wcn_transport_dt_read(u32 addr, void *buf, size_t len)
+{
+	struct unisoc_wcn *wcn = READ_ONCE(g_wcn);
+	int ret;
+
+	if (!buf || !len)
+		return -EINVAL;
+	if (!wcn)
+		return -ENODEV;
+
+	mutex_lock(&wcn->transport_lock);
+	if (!READ_ONCE(wcn->func1))
+		ret = -ENODEV;
+	else
+		ret = unisoc_wcn_dt_read(wcn, addr, buf, len);
+	mutex_unlock(&wcn->transport_lock);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(unisoc_wcn_transport_dt_read);
+
+int unisoc_wcn_transport_dt_write(u32 addr, const void *buf, size_t len)
+{
+	struct unisoc_wcn *wcn = READ_ONCE(g_wcn);
+	int ret;
+
+	if (!buf || !len)
+		return -EINVAL;
+	if (!wcn)
+		return -ENODEV;
+
+	mutex_lock(&wcn->transport_lock);
+	if (!READ_ONCE(wcn->func1))
+		ret = -ENODEV;
+	else
+		ret = unisoc_wcn_dt_write(wcn, addr, buf, len);
+	mutex_unlock(&wcn->transport_lock);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(unisoc_wcn_transport_dt_write);
+
+int unisoc_wcn_transport_aon_readb(u32 addr, u8 *val)
+{
+	struct unisoc_wcn *wcn = READ_ONCE(g_wcn);
+	struct sdio_func *f;
+	int ret = 0;
+
+	if (!val)
+		return -EINVAL;
+	if (!wcn)
+		return -ENODEV;
+
+	mutex_lock(&wcn->transport_lock);
+	f = READ_ONCE(wcn->func1);
+	if (!f) {
+		ret = -ENODEV;
+		goto out;
+	}
+	sdio_claim_host(f);
+	*val = sdio_f0_readb(f, addr, &ret);
+	if (ret) {
+		dev_err(wcn->dev, "aon readb 0x%03x failed: %d\n", addr, ret);
+		unisoc_wcn_sdio_abort(wcn);
+	}
+	sdio_release_host(f);
+out:
+	mutex_unlock(&wcn->transport_lock);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(unisoc_wcn_transport_aon_readb);
+
+int unisoc_wcn_transport_aon_writeb(u32 addr, u8 val)
+{
+	struct unisoc_wcn *wcn = READ_ONCE(g_wcn);
+	struct sdio_func *f;
+	int ret = 0;
+
+	if (!wcn)
+		return -ENODEV;
+
+	mutex_lock(&wcn->transport_lock);
+	f = READ_ONCE(wcn->func1);
+	if (!f) {
+		ret = -ENODEV;
+		goto out;
+	}
+	sdio_claim_host(f);
+	sdio_f0_writeb(f, val, addr, &ret);
+	if (ret) {
+		dev_err(wcn->dev, "aon writeb 0x%03x failed: %d\n", addr, ret);
+		unisoc_wcn_sdio_abort(wcn);
+	}
+	sdio_release_host(f);
+out:
+	mutex_unlock(&wcn->transport_lock);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(unisoc_wcn_transport_aon_writeb);
+
+int unisoc_wcn_transport_pkt_read(void *buf, size_t len)
+{
+	struct unisoc_wcn *wcn = READ_ONCE(g_wcn);
+	struct sdio_func *f;
+	int ret = 0;
+
+	if (!buf || !len || (len & 3) || len > WCN_SDIO_PKT_MAX)
+		return -EINVAL;
+	if (!wcn)
+		return -ENODEV;
+
+	mutex_lock(&wcn->transport_lock);
+	f = READ_ONCE(wcn->func1);
+	if (!f) {
+		ret = -ENODEV;
+		goto out;
+	}
+	sdio_claim_host(f);
+	ret = sdio_readsb(f, buf, WCN_SDIO_PKT_ADDR, (int)len);
+	if (ret) {
+		dev_err(wcn->dev,
+			"packet read %zu bytes at 0x%02x failed: %d\n", len,
+			WCN_SDIO_PKT_ADDR, ret);
+		unisoc_wcn_sdio_abort(wcn);
+	}
+	sdio_release_host(f);
+out:
+	mutex_unlock(&wcn->transport_lock);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(unisoc_wcn_transport_pkt_read);
+
+int unisoc_wcn_transport_pkt_write(const void *buf, size_t len)
+{
+	struct unisoc_wcn *wcn = READ_ONCE(g_wcn);
+	struct sdio_func *f;
+	int ret = 0;
+
+	if (!buf || !len || (len & 3) || len > WCN_SDIO_PKT_MAX)
+		return -EINVAL;
+	if (!wcn)
+		return -ENODEV;
+
+	mutex_lock(&wcn->transport_lock);
+	f = READ_ONCE(wcn->func1);
+	if (!f) {
+		ret = -ENODEV;
+		goto out;
+	}
+	sdio_claim_host(f);
+	ret = sdio_writesb(f, WCN_SDIO_PKT_ADDR, (void *)buf, (int)len);
+	if (ret) {
+		dev_err(wcn->dev,
+			"packet write %zu bytes at 0x%02x failed: %d\n", len,
+			WCN_SDIO_PKT_ADDR, ret);
+		unisoc_wcn_sdio_abort(wcn);
+	}
+	sdio_release_host(f);
+out:
+	mutex_unlock(&wcn->transport_lock);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(unisoc_wcn_transport_pkt_write);
+
 /* Read-only experiment: nothing is written to the chip. */
 static void unisoc_wcn_do_readback(struct unisoc_wcn *wcn)
 {
@@ -1409,6 +1667,11 @@ static void unisoc_wcn_boot_work(struct work_struct *work)
 		dev_warn(wcn->dev, "CALI handshake failed: %d (continuing to poll)\n", ret);
 	ret = unisoc_wcn_wait_ready(wcn);
 	dev_info(wcn->dev, "WCN boot %s\n", ret ? "FAILED" : "complete");
+	if (!ret) {
+		ret = unisoc_wcn_core_attach(wcn->dev);
+		if (ret)
+			dev_warn(wcn->dev, "WCN core attach failed: %d\n", ret);
+	}
 }
 
 #define WCN_SCAN_RETRIES 100U
@@ -1592,6 +1855,7 @@ static void unisoc_wcn_sdio_remove(struct sdio_func *func)
 		return;
 
 	cancel_work_sync(&wcn->boot_work);
+	unisoc_wcn_core_detach();
 	mutex_lock(&wcn->lock);
 	sdio_claim_host(func);
 	ret = sdio_disable_func(func);
@@ -1635,6 +1899,7 @@ static int unisoc_wcn_probe(struct platform_device *pdev)
 
 	wcn->dev = dev;
 	mutex_init(&wcn->lock);
+	mutex_init(&wcn->transport_lock);
 	INIT_WORK(&wcn->boot_work, unisoc_wcn_boot_work);
 	INIT_DELAYED_WORK(&wcn->scan_work, unisoc_wcn_scan_work);
 	platform_set_drvdata(pdev, wcn);
