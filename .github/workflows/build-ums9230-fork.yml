@@ -257,39 +257,17 @@ jobs:
         run: |
           set -eux
           sudo apt-get install -y -qq --no-install-recommends \
-            qemu-system-arm busybox-static cpio
-          mkdir -p vm/root/bin vm/root/etc vm/root/proc vm/root/sys vm/root/dev
-          BUSYBOX=$(command -v busybox)
-          cp "$BUSYBOX" vm/root/bin/busybox
-          for a in sh mount cat uname poweroff; do
-            ln -s busybox "vm/root/bin/$a"
-          done
-          cat > vm/root/init <<'EOF'
-          #!/bin/sh
-          mount -t proc proc /proc
-          mount -t sysfs sysfs /sys
-          mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
-          echo "=== VM_SIM_BEGIN ==="
-          /bin/uname -a
-          cat /proc/cmdline
-          echo
-          if [ -d /sys/bus/platform/drivers/unisoc-wcn-boot ]; then
-            echo "VM_SIM: unisoc-wcn-boot driver registered"
-          else
-            echo "VM_SIM: unisoc-wcn-boot driver MISSING"
-          fi
-          for p in auto_power sdio_transport sdio_readback pub_int_en0 gnss_readback gnss_upload gnss_start upload_firmware start_core; do
-            f="/sys/module/unisoc_wcn_boot/parameters/$p"
-            if [ -f "$f" ]; then
-              echo "VM_SIM_PARAM $p=$(cat "$f")"
-            fi
-          done
-          echo "VM_SIM_MODEL $(cat /sys/firmware/devicetree/base/model 2>/dev/null || echo unknown)"
-          echo "=== VM_SIM_DONE ==="
-          poweroff -f
-          EOF
-          chmod +x vm/root/init
-          (cd vm/root && find . -print0 | cpio --null -o --format=newc | gzip -9) \
+            qemu-system-arm cpio
+          mkdir -p vm/root/proc vm/root/sys vm/root/dev
+          # The host is x86_64; build the tiny freestanding arm64 /init so the
+          # guest needs no libc or host busybox.
+          clang --target=aarch64-linux-gnu -nostdlib -static -fuse-ld=lld \
+            -O2 -ffreestanding -fno-builtin -fno-stack-protector \
+            -Wl,-e,_start -Wl,--build-id=none \
+            -o vm/root/init scripts/vm-sim-init.c
+          file vm/root/init
+          (cd vm/root && find . -print0 | \
+            cpio --null -o --format=newc --owner=0:0 2>/dev/null | gzip -9) \
             > vm/initramfs.cpio.gz
           set +e
           timeout 120 qemu-system-aarch64 \
