@@ -232,6 +232,27 @@ jobs:
               --symbols-file "$GITHUB_WORKSPACE/scripts/tools/hulk-dtbo-symbols.txt"
           done
 
+      - name: Upload artefacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ums9230-hulk-fork-${{ env.FORK_SHA }}-overlay-${{ github.sha }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            kernel/arch/arm64/boot/Image
+            kernel/arch/arm64/boot/dts/sprd/ums9230-hulk.dtb
+            kernel/arch/arm64/boot/dts/sprd/ums9230-hulk-icnl9916c.dtb
+            kernel/build.log
+
+      - name: Upload config
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: config-fork-${{ env.FORK_SHA }}-overlay-${{ github.sha }}
+          retention-days: 7
+          include-hidden-files: true
+          path: kernel/.config
+
       - name: VM smoke test (QEMU virt)
         run: |
           set -eux
@@ -273,7 +294,7 @@ jobs:
           set +e
           timeout 120 qemu-system-aarch64 \
             -machine virt -cpu cortex-a53 -smp 1 -m 512M \
-            -nographic -no-reboot \
+            -nographic -no-reboot -nic none \
             -kernel kernel/arch/arm64/boot/Image \
             -initrd vm/initramfs.cpio.gz \
             -append "console=ttyAMA0,115200 earlycon=pl011,0x09000000 rdinit=/init panic=-1 loglevel=7" \
@@ -284,28 +305,8 @@ jobs:
           cat vm/qemu.log
           grep -q 'Linux version' vm/qemu.log
           grep -q 'VM_SIM: unisoc-wcn-boot driver registered' vm/qemu.log
+          test "$(grep -c '^VM_SIM_PARAM ' vm/qemu.log)" -eq 9
           grep -q 'VM_SIM_DONE' vm/qemu.log
-
-      - name: Upload artefacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: ums9230-hulk-fork-${{ env.FORK_SHA }}-overlay-${{ github.sha }}
-          if-no-files-found: error
-          retention-days: 14
-          path: |
-            kernel/arch/arm64/boot/Image
-            kernel/arch/arm64/boot/dts/sprd/ums9230-hulk.dtb
-            kernel/arch/arm64/boot/dts/sprd/ums9230-hulk-icnl9916c.dtb
-            kernel/build.log
-
-      - name: Upload config
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: config-fork-${{ env.FORK_SHA }}-overlay-${{ github.sha }}
-          retention-days: 7
-          include-hidden-files: true
-          path: kernel/.config
 
   package-release:
     name: Assemble WCN test package and update release
