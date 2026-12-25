@@ -6,6 +6,25 @@ Only metadata and the extractor are committed. Proprietary blobs stay in
 ignored `work/`, the read-only `vendor-dt-modules-5.15/` reference tree, or a
 tester-supplied directory.
 
+## Read-only pull helper
+
+`scripts/pull-firmware.py` is the owner-side partner to the extractor.  It
+uses `adb exec-out` only (no push, mount, root remount or write) to read the
+manifest's stock paths from a rooted stock phone, verifies each file's exact
+size and SHA-256, and keeps it under ignored `work/re/wcn` by default:
+
+```sh
+adb devices
+python3 scripts/pull-firmware.py
+# Try the inferred touch firmware paths too (Q49), without treating failure as
+# proof that the path is wrong:
+python3 scripts/pull-firmware.py --include-unverified
+```
+
+Only `stock_path_verified` entries are attempted by default.  Vendor `.ko`
+entries are skipped, an existing mismatched file is not overwritten without
+`--force`, and a failed pull writes nothing to the phone.
+
 ## Extractor
 
 ```sh
@@ -101,8 +120,11 @@ module.] Linux 7.1 uses the in-tree port at
 ### Not yet inventoried / open items
 
 - **Q49:** Confirm the stock device path of the touch firmware and test INIs by
-  pulling `/vendor/firmware` from the phone (read-only). Until then their stock
-  paths are assumptions above.
+  pulling `/vendor/firmware` from the phone (read-only). `scripts/pull-firmware.py
+  --include-unverified` now tries these manifest paths and verifies hashes; a
+  failure does not prove the path wrong (the stock vendor ramdisk has no
+  `/odm/firmware`, and touch files may be embedded only in the module). Until
+  confirmed, their stock paths are assumptions above.
 - **Q50:** Driver for `bt_configure_rf_hulk.ini`: live path/content verified,
   but the request site was not found in the available vendor source.
 - Camera sensor firmware/HAL blobs and modem firmware are not in this

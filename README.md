@@ -10,12 +10,21 @@ port is kept as a backup, not as the build target.
 
 ## Progress
 
-**First-boot readiness ~85% · daily driver ~20% · vendor blobs 0% (blocked).**
+**First-boot readiness ~96% · daily driver ~33% · open-source WCN driver started (no hardware-verified blob stack yet).**
 
 Per-part percentages with evidence and what remains are in
-[`PROGRESS.md`](PROGRESS.md#port-progress-by-area). CI is green and produces
-`Image` + `ums9230-hulk.dtb`; the first-boot `boot.img`/`vendor_boot.img` are
-packed and header-verified but nothing has been booted on the phone yet.
+[`PROGRESS.md`](PROGRESS.md#port-progress-by-area).  CI has produced `Image` +
+both board DTBs; the first-boot `boot.img`/`vendor_boot.img` are packed and
+header-verified.  The open WCN boot driver, watchdog keepalive, pstore v2 and
+unit-2 panel DTB are built per branch, but the current WCN host-scan cleanup is
+local-only pending CI and the tester's kernel console/pstore capture is still
+pending.
+
+Open-source policy and the vendor-firmware boundary are documented in
+[`docs/OPEN-SOURCE-VENDOR-BLOBS.md`](docs/OPEN-SOURCE-VENDOR-BLOBS.md):
+kernel drivers are GPL-2.0-only, while proprietary firmware (WCN/GNSS/touch)
+is never committed and is pulled/extracted from an owner's phone by
+`scripts/pull-firmware.py` + `scripts/extract-firmware.py`.
 
 ## Layout
 
@@ -101,14 +110,30 @@ git sparse-checkout disable
   merged DTB differences and the per-DTB/per-minidump boot-log findings
 - `docs/FIRMWARE-MANIFEST.md` — firmware/vendor-module inventory, verified vs
   assumed paths, and extractor/initramfs usage
+- `docs/OPEN-SOURCE-VENDOR-BLOBS.md` — open-source WCN/GPU/camera/modem plan,
+  what remains, and the proprietary-firmware boundary
+- `LICENSE` — GPL-2.0-only for original repo code/scripts/docs; third-party
+  blobs are not covered and are not redistributed
 - `docs/PSTORE-DIAG.md` — diagnostic vendor_boot that copies pstore to
   `/metadata` before Android init
 - `scripts/` — upstream sync/build helpers plus the image packer
   (`pack-fork-images.sh`; host or Termux with `scripts/tools/mkbootimg.py`),
-  the pstore diagnostic repacker (`make-pstore-diag-vendor-boot.sh`), the
-  stock-compatible DTBO wrapper (`mkdtbo.py`) and the local/public-API
-  research helper (`research.py`; see `scripts/tools/README.md` and
-  `docs/RESEARCH-GPU.md`)
+  the read-only device firmware puller (`pull-firmware.py`), the pstore
+  diagnostic repacker (`make-pstore-diag-vendor-boot.sh`), the stock-compatible
+  DTBO wrapper (`mkdtbo.py`) and the local/public-API research helper
+  (`research.py`; see `scripts/tools/README.md` and `docs/RESEARCH-GPU.md`)
+
+## License and vendor firmware
+
+Original source code, scripts and documentation in this repository are
+licensed under **GPL-2.0-only** (see [`LICENSE`](LICENSE)); individual files
+with another SPDX identifier keep that license (for example
+`scripts/tools/mkbootimg.py` is Apache-2.0).  Proprietary vendor firmware
+(`wcnmodem.bin`, `gnssmodem.bin`, touch firmware/INIs and vendor `.ko`
+modules) is **not** redistributed here; `firmware/manifest.json` stores only
+metadata and the extractor builds the firmware overlay from files supplied by
+the phone owner.  See
+[`docs/OPEN-SOURCE-VENDOR-BLOBS.md`](docs/OPEN-SOURCE-VENDOR-BLOBS.md).
 
 ## Board (decided from the stock dump)
 

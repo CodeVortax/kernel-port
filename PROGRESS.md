@@ -5,7 +5,7 @@ see `AGENTS.md` for the rules.
 
 Status legend: `DONE` · `WIP` · `BLOCKED` · `TODO`
 
-Current date (UTC): **2026-12-20**
+Current date (UTC): **2026-12-25**
 
 ---
 
@@ -51,12 +51,13 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F22 | Jolla C2 reference follow-ups (FGU/SD) | **DONE (static)** | FGU gets stock C51 `sprd,calib-resistance-micro-ohms = <5000>` (mainline driver probe requirement) and `power-supplies = <&sgm41512>`; `sdio0` enabled with stock C51 PHY delays/supplies and overlay `cd-gpios = <&eic_sync 35 ACTIVE_HIGH>`; DTB 66,201 B, 63 labels, `fdtoverlay` rc 0. ICNL9916C panel variant, ChipOne touch bus and modem/audio gaps audited in `docs/RESEARCH-NURA.md`; not built |
 | F23 | Pstore diagnostic vendor_boot | **WIP** | `scripts/make-pstore-diag-vendor-boot.sh` replaces the stock vendor ramdisk `/init` with a wrapper that copies `/sys/fs/pstore/*` + dmesg to `/metadata/pstore-diag` before exec'ing `/system/bin/init`; CI workflow `.github/workflows/pstore-diag.yml` (run `50500723085`) published pre-release `c51-pstore-diag-bundle-20261219`: `c51-pstore-diag-bundle.zip` 38,039,353 B sha256 `799ccd17…`, boot `609a7d52…`, vendor_boot `3c7429c7…`; tester started it 3× but `/metadata/pstore-diag` is absent and pstore empty; `sysdumpdb.bin` has a 00:42 report but only a 5.15 GrayRavens Oops. `metadata` = `mmcblk0p55`; v2 repacker now scans sysfs for `PARTNAME=metadata`, creates the node, tries ext4 then f2fs, and `scripts/parse-sysdumpdb.py` extracts streams/strings (local v2 vendor_boot sha `fe031f93…`), not yet released or tested |
 | F24 | Boot watchdog keepalive + unit-2 panel DTB | **WIP** | `CONFIG_WATCHDOG`/`CONFIG_SPRD_WATCHDOG` enabled; patch `0006` detects the LK-enabled counter, sets `WDOG_HW_RUNNING`, reloads it and adds a ping op; patch `0007` adds the ChipOne ICNL9916C-INX driver (168 MHz, C51 timing0, vendor init/CABC tables, optional reset, optional i2c4 0x3e power); `ums9230-hulk-icnl9916c.dtb` builds beside `ums9230-hulk.dtb`; static checks green, CI/hardware not run |
+| F25 | Open-source WCN host scan/function-0 cleanup + license/docs | **WIP** | local branch `rmx3830/open-wcn`; WCN driver now uses public `sdio_f0_readb()`/`sdio_f0_writeb()` with `MMC_QUIRK_LENIENT_FN0` (fake func0 removed, Q37 static), finds the `mmc_host` and calls `mmc_detect_change()` after WCN power-on; patch `0008` clears `MMC_CAP_NEEDS_POLL` on SDIO-only `sdhci-sprd` hosts; root `LICENSE` (GPL-2.0-only), `docs/OPEN-SOURCE-VENDOR-BLOBS.md`, read-only `scripts/pull-firmware.py`; DTB/fdtoverlay/patch/script/static checks pass; no CI build or hardware test |
 
 ---
 
 ## Port progress by area
 
-**First-boot readiness ~96% · daily driver ~33% · vendor RE started (WIP, no working blob stack yet)**
+**First-boot readiness ~96% · daily driver ~33% · open-source WCN driver started (WIP, 0% hardware-verified)**
 
 Rough estimates for the C51 scope, not a promise: `100%` means **built and
 verified on this phone**. A green CI build counts as partial for hardware
@@ -82,8 +83,79 @@ evidence changes.
 | Input (keys/vibrator) | 55 | **WIP** | `gpio-keys` uses the stock HULK mapping (power PMIC EIC1, vol-up EIC4, vol-down AP GPIO124); `sc27xx-vibra` enabled; both compile; no key event or vibration observed |
 | Touch | 35 | **WIP** | live FT8057P on SPI3 (SPI3 controller now enabled), IRQ AP GPIO 144, reset AP GPIO 146 (AP GPIO/pinctrl now enabled); vendor FTS driver ported and build-green on `rmx3830/touch-live-wip`; probe/touch events untested; legacy GPIO shim now resolves the dynamic gpiochip base |
 | Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
-| Modem / camera / WiFi / GPU | 17 | **WIP** | The C51's WCN is **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`): live `sprd-marlin3` node uses `sdhci-name = <&sdio1>` with `sprd,sc2355-sdio-wifi` child and live `sdio1` is `sdio_wifi`; `sdio3` is eMMC. The earlier integrated-Marlin/SIPC claim came from the wrong dtbo entry (UIS7863 entry 0) and is retracted. `unisoc_wcn_boot` now includes the stage-2 polled SDIO transport (FBR sysaddr, func1 upload, reset release, CALI/ready), CI-green in run `49798598547`, plus default-off `gnss_readback`, `gnss_upload`/`gnss_start` and `pub_int_en0` AON pre-start mask gates; its DTS node and `sdio1` remain disabled; later commits have no hardware test yet. Vendor SDIO transport and the essential `0xf0f0f0f1 -> 0xf0f0f0f2 -> 0xf0f0f0ff` cali/ready handshake are verified against source and firmware; firmware delay/Q40 role are now resolved. GNSS firmware literal `0xabf4c` ↔ system `0x40aabf4c` confirms the DRAM window mapping, while zero-gap/tail writes (Q32) still need hardware. Camera/modem/ISP unstarted; 5.15 GKI modules cannot load on 7.1. |
+| Modem / camera / WiFi / GPU | 17 | **WIP** | The C51's WCN is **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`): live `sprd-marlin3` node uses `sdhci-name = <&sdio1>` with `sprd,sc2355-sdio-wifi` child and live `sdio1` is `sdio_wifi`; `sdio3` is eMMC. The earlier integrated-Marlin/SIPC claim came from the wrong dtbo entry (UIS7863 entry 0) and is retracted. `unisoc_wcn_boot` has the stage-2 SDIO boot transport (FBR sysaddr via public function-0 helpers, func1 upload, reset release, CALI/ready), default-off `gnss_readback`, `gnss_upload`/`gnss_start` and `pub_int_en0` pre-start mask gates; branch `rmx3830/open-wcn` adds card scan via `mmc_detect_change()` after power-on and patch 0008 clears SDIO-only host polling, with `sdio1`/WCN enabled on that test branch; no hardware test yet. Vendor SDIO transport and the `0xf0f0f0f1 -> 0xf0f0f0f2 -> 0xf0f0f0ff` cali/ready handshake are verified against source and firmware; firmware delay/Q40 role are resolved. GNSS firmware literal `0xabf4c` ↔ system `0x40aabf4c` confirms the DRAM window mapping, while zero-gap/tail writes (Q32) still need hardware. Full WCN service stack, Wi-Fi/BT/FM userspace and GNSS calibration/IRQ paths are unported; camera/modem/ISP unstarted; 5.15 GKI modules cannot load on 7.1. See `docs/OPEN-SOURCE-VENDOR-BLOBS.md`. |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
+
+---
+
+## 2026-12-25 — session 44: open-source WCN host scan, function-0 cleanup, license/docs
+
+**State:** The user asked what still needs work for vendor blobs and to make the
+work open source.  This session finishes the static open-source WCN boot-stage
+cleanup on local branch `rmx3830/open-wcn` (from `bef35c0`): public SDIO
+function-0 access, SDIO card scan after WCN power-on, the SDIO-only
+`sdhci-sprd` no-polling patch, root GPL-2.0 license and a read-only firmware
+pull helper.  No kernel build (Termux has no cross toolchain), no CI run, no
+hardware test, no flash and no push/release.  Full open-source remaining work
+is mapped in `docs/OPEN-SOURCE-VENDOR-BLOBS.md`.
+
+### Changed
+
+- `overlay/drivers/misc/unisoc_wcn/unisoc_wcn_boot.c`:
+  - removes the fake `struct sdio_func *func0`; sets
+    `MMC_QUIRK_LENIENT_FN0` on the card in SDIO probe and uses public
+    `sdio_f0_readb()` / `sdio_f0_writeb()` for FBR 0x15c..0x15f, AON
+    PUB_INT_EN0 0x1c0 and CCCR abort 0x06 (Q37 resolved statically);
+  - adds `unisoc_wcn_get_mmc_host()` (walks the `sdhci-name` platform device's
+    children for the `mmcN` class device and pins its devref) and
+    `unisoc_wcn_scan_work()` (retries 100 × 50 ms, then calls
+    `mmc_detect_change(host, 0)`) and schedules it after successful
+    `auto_power` when `sdio_transport` is enabled;
+  - cancels the scan work and drops the host reference on remove.
+- `overlay/patches/0008-mmc-sdhci-sprd-no-card-polling-sdio.patch` (new):
+  `sdhci_sprd_probe()` clears `MMC_CAP_NEEDS_POLL` when the controller has
+  both `MMC_CAP2_NO_SD` and `MMC_CAP2_NO_MMC`, matching E5 commit
+  `026df1451491`; this is the first polling-free SDIO-only host path.
+- `overlay/arch/arm64/boot/dts/sprd/ums9230-hulk.dts`: comment updated for
+  the new scan path; `broken-cd` is kept as a polling fallback for kernels
+  without patch 0008 (with patch it is cleared).
+- `.github/workflows/build-ums9230-fork.yml`: after applying overlay patches,
+  asserts `MMC_CAP2_NO_SD` is present in `sdhci-sprd.c`.
+- `LICENSE` (new): GPL-2.0-only text for original repo code, scripts and
+  docs; `README.md` now states the license and proprietary-firmware boundary.
+- `docs/OPEN-SOURCE-VENDOR-BLOBS.md` (new): open drivers vs proprietary
+  firmware table, what is open now, remaining work per WCN/GPU/camera/modem
+  with Q references, owner reproduction commands and license rules.
+- `docs/FIRMWARE-MANIFEST.md`, `README.md`: document the new helper.
+- `scripts/pull-firmware.py` (new): read-only `adb exec-out ... cat` pull of
+  the manifest's verified stock paths into ignored `work/re/wcn`, verifying
+  exact size and SHA-256; skips vendor `.ko` files, never writes to the phone.
+
+### Verification (static, no build)
+
+- `git diff --check` clean; no `func0`/`sdio_writeb()`/`sdio_readb()` usage
+  remains in the WCN driver.
+- `patch -p1 --dry-run` applies patch 0008 to a clean
+  `fork-base-src/drivers/mmc/host/sdhci-sprd.c` from `git show HEAD`.
+- `gcc -E -nostdinc -undef -D__DTS__` + `dtc -@` builds both
+  `ums9230-hulk.dtb` and `ums9230-hulk-icnl9916c.dtb`; both have 63 overlay
+  labels and `fdtoverlay` with `work/hulk.dtbo` exits 0.
+- `python3 -m py_compile scripts/pull-firmware.py`; fake-adb pull test
+  verifies `wcnmodem.bin` byte-for-byte and rejects a wrong-size output;
+  YAML parsing of `.github/workflows/build-ums9230-fork.yml` succeeds.
+- Limits: the kernel code has not been compiled or run.  `Q35`, `Q38`, `Q41`,
+  `Q42`, `Q45`, `Q56` and the rest of the WCN hardware path remain open.
+
+### Next (CI/hardware)
+
+1. When Codeberg fetch recovers, run CI on `rmx3830/open-wcn`; confirm patch
+   0008 builds and `CONFIG_UNISOC_WCN_BOOT=y` compiles with no warnings.
+2. Tester: package a readback image with the WCN cmdline gates, capture
+   dmesg/pstore and report `SDIO card ... found`, `requesting SDIO card scan`
+   and the readback registers (Q35/Q38/Q41/Q42/Q56).
+3. Then continue with GNSS calibration/power-domain close (Q43) or the first
+   open WLAN/BT core merge (Q45) using hardware evidence; keep firmware blobs
+   owner-supplied through `scripts/pull-firmware.py` + `extract-firmware.py`.
 
 ---
 
@@ -2748,8 +2820,8 @@ nothing is journalled before a panic, even though the script had truncated and r
 | Q34 | Which camera sensor models are at main `0x20` (i2c0), sub `0x20` (i2c1), main2 `0x43` (i2c1) and sub2 `0x6e` (i2c4)? The live DT only gives the generic `sprd,sensor-*` slots. | camera/ISP bring-up; need `/vendor/lib/modules` sensor modules or camera HAL config |
 | Q35 | What SDIO vendor/device IDs does the Marlin3 Lite function report on stock Android? Vendor `sdiohal_ids` is literal `SDIO_DEVICE(0,0)`, not a wildcard. | mainline SDIO driver ID table; read `/sys/bus/sdio/devices/*/{vendor,device,modalias}` on the stock phone |
 | Q36 | Does Hulk require the vendor PMIC `wcn_avdd12_bound_xtl`/`wcn_wifipa_bound_xtl` bound-register writes, and are there additional pre-start writes beyond the verified start register `0x40088288` and CALI/ready sync handshake? | minimal mainline SDIO boot/transport implementation |
-| Q37 | Stage-2 uses a zeroed fake `struct sdio_func` (`card` set, `num=0`) for function-0 CMD52 FBR writes. Linux 7.1 `sdio_writeb()`/`sdio_readb()` only use `card`/`num`, so the integrated stage-2 code works now, but relies on core-private helper behavior; upstream-quality path should export a small core helper or be documented. | WCN stage-2 upstream cleanup/code review |
-| Q38 | How should `sdio1` detect/rescan the newly powered WCN card without a local `broken-cd` overload? Also, are the skipped vendor pre-start calls (`sdio_pub_int_btwf_en0`, `slp_mgr_reset`, `check_cp_clock_mode`, `mem_pd_save_bin`) needed for M3L boot? | WCN stage-2 hardware test/transport design; `sdio_pub_int_btwf_en0` is now mirrored by default-off `pub_int_en0` (mask `0x7d`), `slp_mgr_reset` is host-only state, `check_cp_clock_mode` is logging/rail check, `mem_pd_save_bin` remains unimplemented; cross-device research: E5's full WCN stack keeps `slp_mgr_reset`, `mem_pd_save_bin` and `sdio_pub_int_*`, and E5 `026df1451491` clears `MMC_CAP_NEEDS_POLL` for SDIO-only hosts (C51 `sdio1` has `no-sd; no-mmc;`) |
+| ~~Q37~~ | ~~Stage-2 uses a zeroed fake `struct sdio_func` (`card` set, `num=0`) for function-0 CMD52 FBR writes. Linux 7.1 `sdio_writeb()`/`sdio_readb()` only use `card`/`num`, so the integrated stage-2 code works now, but relies on core-private helper behavior; upstream-quality path should export a small core helper or be documented.~~ **ANSWERED (static 2026-12-25):** fake `func0` removed; SDIO probe sets public `MMC_QUIRK_LENIENT_FN0` and the driver uses public `sdio_f0_readb()`/`sdio_f0_writeb()` for FBR 0x15c..0x15f, AON 0x1c0 and CCCR abort 0x06 | — |
+| Q38 | How should `sdio1` detect/rescan the newly powered WCN card without a local `broken-cd` overload? Also, are the skipped vendor pre-start calls (`sdio_pub_int_btwf_en0`, `slp_mgr_reset`, `check_cp_clock_mode`, `mem_pd_save_bin`) needed for M3L boot? | **Host scan path implemented 2026-12-25 (static):** WCN driver finds the `mmc_host` and calls `mmc_detect_change()` after power-on; patch 0008 clears `MMC_CAP_NEEDS_POLL` on SDIO-only `sdhci-sprd`; still needs CI/hardware validation. `sdio_pub_int_btwf_en0` is mirrored by default-off `pub_int_en0` (mask `0x7d`), `slp_mgr_reset` is host-only state, `check_cp_clock_mode` is logging/rail check, `mem_pd_save_bin` remains unimplemented; E5's full WCN stack keeps `slp_mgr_reset`, `mem_pd_save_bin` and `sdio_pub_int_*` (Q45) |
 | ~~Q39~~ | ~~What is the unit of the firmware delay at `0x102eea(1000)`, and does the host's 66-poll CALI wait overlap the firmware's 150-poll wait for `0xf0f0f0f2`?~~ **ANSWERED:** `0x102eea` is a microsecond delay (`26 ticks/us`; string `(time_in_us >>10) == 0`), so `1000` = 1 ms; 150 tries ≈ 150 ms, covered by host 66 × 3–5 ms (~200–330 ms) | — |
 | ~~Q40~~ | ~~What is the role of firmware function `0x108d4c` called after the CALI wait fall-through?~~ **ANSWERED:** post-CALI platform/service init sequence (22 calls, incl. `marlin_fm_ctrl.c` init `0x1e2902`, clock/timer setup `0x10b484`) before writing `0xf0f0f0ff`; not a host-visible register operation | — |
 | Q41 | Does Linux 7.1 `sdhci-sprd` support 840-byte blocks and SDR104/SDR50 on `sdio1` with the DT phy-delay values? | SDIO transport hardware test; E5's working Marlin3 Lite stack uses the same vendor SDIOHAL source (C51 defines `SDIOHAL_BLK_SIZE 840`; E5's copy was not byte-checked), so the SDIO core/sdhci-sprd can operate the chip on UMS9621, but C51 timing is still untested |
