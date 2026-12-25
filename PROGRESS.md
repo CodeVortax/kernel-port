@@ -51,7 +51,7 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F22 | Jolla C2 reference follow-ups (FGU/SD) | **DONE (static)** | FGU gets stock C51 `sprd,calib-resistance-micro-ohms = <5000>` (mainline driver probe requirement) and `power-supplies = <&sgm41512>`; `sdio0` enabled with stock C51 PHY delays/supplies and overlay `cd-gpios = <&eic_sync 35 ACTIVE_HIGH>`; DTB 66,201 B, 63 labels, `fdtoverlay` rc 0. ICNL9916C panel variant, ChipOne touch bus and modem/audio gaps audited in `docs/RESEARCH-NURA.md`; not built |
 | F23 | Pstore diagnostic vendor_boot | **WIP** | `scripts/make-pstore-diag-vendor-boot.sh` replaces the stock vendor ramdisk `/init` with a wrapper that copies `/sys/fs/pstore/*` + dmesg to `/metadata/pstore-diag` before exec'ing `/system/bin/init`; CI workflow `.github/workflows/pstore-diag.yml` (run `50500723085`) published pre-release `c51-pstore-diag-bundle-20261219`: `c51-pstore-diag-bundle.zip` 38,039,353 B sha256 `799ccd17…`, boot `609a7d52…`, vendor_boot `3c7429c7…`; tester started it 3× but `/metadata/pstore-diag` is absent and pstore empty; `sysdumpdb.bin` has a 00:42 report but only a 5.15 GrayRavens Oops. `metadata` = `mmcblk0p55`; v2 repacker now scans sysfs for `PARTNAME=metadata`, creates the node, tries ext4 then f2fs, and `scripts/parse-sysdumpdb.py` extracts streams/strings (local v2 vendor_boot sha `fe031f93…`), not yet released or tested |
 | F24 | Boot watchdog keepalive + unit-2 panel DTB | **WIP** | `CONFIG_WATCHDOG`/`CONFIG_SPRD_WATCHDOG` enabled; patch `0006` detects the LK-enabled counter, sets `WDOG_HW_RUNNING`, reloads it and adds a ping op; patch `0007` adds the ChipOne ICNL9916C-INX driver (168 MHz, C51 timing0, vendor init/CABC tables, optional reset, optional i2c4 0x3e power); `ums9230-hulk-icnl9916c.dtb` builds beside `ums9230-hulk.dtb`; static checks green, CI/hardware not run |
-| F25 | Open-source WCN host scan/function-0 cleanup + license/docs | **WIP** | local branch `rmx3830/open-wcn`; WCN driver now uses public `sdio_f0_readb()`/`sdio_f0_writeb()` with `MMC_QUIRK_LENIENT_FN0` (fake func0 removed, Q37 static), finds the `mmc_host` and calls `mmc_detect_change()` after WCN power-on; patch `0008` clears `MMC_CAP_NEEDS_POLL` on SDIO-only `sdhci-sprd` hosts; root `LICENSE` (GPL-2.0-only), `docs/OPEN-SOURCE-VENDOR-BLOBS.md`, read-only `scripts/pull-firmware.py`; DTB/fdtoverlay/patch/script/static checks pass; no CI build or hardware test |
+| F25 | Open-source WCN host scan/function-0 cleanup + license/docs | **WIP** | local branch `rmx3830/open-wcn` pushed to `origin`; WCN driver uses public `sdio_f0_readb()`/`sdio_f0_writeb()` with `MMC_QUIRK_LENIENT_FN0` (fake func0 removed, Q37 static), finds the `mmc_host` and calls `mmc_detect_change()` after power-on; patch `0008` clears `MMC_CAP_NEEDS_POLL` on SDIO-only `sdhci-sprd` hosts; root `LICENSE` (GPL-2.0-only), `docs/OPEN-SOURCE-VENDOR-BLOBS.md`, read-only `scripts/pull-firmware.py`; DTB/fdtoverlay/patch/script/static checks pass; CI run `51821173409` green including QEMU virt VM smoke test (driver registered, default-off params); hardware/WCN card scan still untested |
 
 ---
 
@@ -87,6 +87,55 @@ evidence changes.
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
 
 ---
+
+## 2026-12-25 — session 45: CI build test + QEMU virt VM smoke test
+
+**State:** The open source WCN work package was pushed to `origin/rmx3830/open-wcn`
+and tested in GitHub Actions.  The first builds failed before compiling because
+Codeberg's git upload-pack returned HTTP 504 packing the pinned kernel tree.
+The workflow now downloads Codeberg's archive of the exact pinned commit and
+verifies the extracted git tree hash
+(`0e8c57bfd86e334962252a201fe6b8ac8f3a437b`) before applying the overlay.  The
+resulting build is green: both `ums9230-hulk.dtb` and
+`ums9230-hulk-icnl9916c.dtb` plus arm64 `Image` were built and the existing
+check-hulk-dtb/LK overlay checks passed.  WCN `unisoc_wcn_boot.o` and patched
+`sdhci-sprd.o` compiled without warnings; pre-existing focaltech touchscreen
+missing-prototype warnings remain.
+
+**VM/simulation test:** Added a QEMU `virt` boot smoke test to the CI workflow.
+The runner is x86_64, so the initramfs must not use the host busybox; a small
+freestanding arm64 init (`scripts/vm-sim-init.c`, raw Linux syscalls) mounts
+proc/sys/dev, checks `/sys/bus/platform/drivers/unisoc-wcn-boot`, reads all
+nine WCN module parameters, reports `/sys/firmware/devicetree/base/model`, and
+powers the VM off.  The CI image enables PL011 console in CI only for this
+boot test.
+
+- CI run `51821173409` (commit `2da9187`, `workflow_dispatch`/push branch
+  `rmx3830/open-wcn`) completed **success** at 2026-12-25 17:29:41 UTC.
+  QEMU exited 0; guest reported `Linux version 7.1.0-rc1 ... Ubuntu clang
+  18.1.3`, `VM_SIM_MODEL linux,dummy-virt`, `unisoc-wcn-boot driver registered`,
+  and all nine parameters (`auto_power`, `sdio_transport`, `sdio_readback`,
+  `pub_int_en0`, `gnss_readback`, `gnss_upload`, `gnss_start`,
+  `upload_firmware`, `start_core`) as `N` (default off).
+- Independently booted the same CI-built Image locally with Termux QEMU
+  (`qemu-system-aarch64 -machine virt -cpu cortex-a53 -nic none -nographic`,
+  freestanding initramfs) and observed the same markers and clean powerdown
+  (`qemu rc=0`); local artifact downloaded from run `51819708398` was used
+  before the final workflow re-run.
+- CI build artifacts from run `51821173409` are available on the run page;
+  the release job was correctly skipped because this is not the release branch.
+  No tags/releases were created or changed.
+
+### Limits / next
+
+- QEMU `virt` has no Marlin3 Lite SDIO device model, so this VM test proves
+  kernel boot, driver registration/linkage and default-off module gating; it
+  does **not** execute `unisoc_wcn_scan_work()`, function-0 FBR/AON access, or
+  firmware upload.  Hardware validation still needs the tester's dmesg/pstore
+  from a flashed kernel, and vendor firmware remains owner-supplied/not stored
+  in git.
+- Existing hardware open items (panel visual artifact, pstore capture, WCN
+  scan/readback) are unchanged.
 
 ## 2026-12-25 — session 44: open-source WCN host scan, function-0 cleanup, license/docs
 
