@@ -31,22 +31,25 @@ jobs:
           fetch-depth: 1
 
       - name: Fetch fork at pinned SHA
+        env:
+          # Tree object of FORK_SHA; the archive is a git archive of that commit.
+          FORK_TREE_SHA: 0e8c57bfd86e334962252a201fe6b8ac8f3a437b
         run: |
           set -eux
+          # Codeberg's git upload-pack sometimes returns HTTP 504 while
+          # packing this kernel tree.  The archive endpoint serves the same
+          # pinned commit; verify the extracted tree hash after unpacking.
+          archive="fork-${FORK_SHA}.tar.gz"
+          curl -fL --retry 5 --retry-delay 5 --retry-all-errors --max-time 900 \
+            -o "$archive" "$FORK_URL/archive/$FORK_SHA.tar.gz"
+          mkdir -p kernel
+          tar -xzf "$archive" -C kernel --strip-components=1
+          rm -f "$archive"
           git init -q kernel
-          cd kernel
-          git remote add origin "$FORK_URL"
-          # Codeberg advertises allow-tip-sha1-in-want and the pinned commit
-          # is the branch tip, so fetching by SHA should work. If it does
-          # not, fetch the branch and verify the SHA instead, so a moved
-          # branch tip can never change what gets built.
-          if ! git fetch --depth=1 origin "$FORK_SHA"; then
-            echo "::warning::fetch by SHA failed; falling back to branch + SHA check"
-            git fetch --depth=1 origin "$FORK_BRANCH"
-          fi
-          git checkout -q --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$FORK_SHA"
-          git log -1 --format='%H %s'
+          git -C kernel add -f -A
+          tree=$(git -C kernel write-tree)
+          test "$tree" = "$FORK_TREE_SHA"
+          echo "pinned fork tree OK: $tree"
 
       - name: Apply overlay
         run: |
@@ -83,7 +86,7 @@ jobs:
           grep -q 'panel-focaltech-ft8057p-s-720x1600.o' \
             kernel/drivers/gpu/drm/panel/Makefile
           grep -q 'MMC_CAP2_NO_SD' kernel/drivers/mmc/host/sdhci-sprd.c
-          git -C kernel status --short
+          git -C kernel diff --stat
 
       - name: Toolchain
         run: |
@@ -109,6 +112,9 @@ jobs:
           # debug info to make runs cheaper.
           ./scripts/config -d WERROR -d DEBUG_INFO -e DEBUG_INFO_NONE
           ./scripts/kconfig/merge_config.sh -m arch/arm64/configs/ums9230-hulk.fragment
+          # Unused on Hulk, but lets the same Image boot under QEMU virt so
+          # the VM smoke test can read the serial console.
+          ./scripts/config -e SERIAL_AMBA_PL011 -e SERIAL_AMBA_PL011_CONSOLE
           make ARCH=arm64 LLVM=1 olddefconfig
           echo "--- relevant config ---"
           grep -E 'CONFIG_(ARCH_SPRD|SPRD_COMMON_CLK|SPRD_UMS9230_CLK|PINCTRL_SPRD_UMS9230|SPI_SPRD_ADI|MFD_SC27XX_PMIC|REGULATOR_SC2730|SERIAL_SPRD|DRM=|DRM_SIMPLEDRM|DRM_FBDEV_EMULATION|FRAMEBUFFER_CONSOLE|WATCHDOG|SPRD_WATCHDOG|PSTORE)' .config
@@ -225,6 +231,60 @@ jobs:
               --dtb "$dtb" \
               --symbols-file "$GITHUB_WORKSPACE/scripts/tools/hulk-dtbo-symbols.txt"
           done
+
+      - name: VM smoke test (QEMU virt)
+        run: |
+          set -eux
+          sudo apt-get install -y -qq --no-install-recommends \
+            qemu-system-arm busybox-static cpio
+          mkdir -p vm/root/bin vm/root/etc vm/root/proc vm/root/sys vm/root/dev
+          BUSYBOX=$(command -v busybox)
+          cp "$BUSYBOX" vm/root/bin/busybox
+          for a in sh mount cat uname poweroff; do
+            ln -s busybox "vm/root/bin/$a"
+          done
+          cat > vm/root/init <<'EOF'
+          #!/bin/sh
+          mount -t proc proc /proc
+          mount -t sysfs sysfs /sys
+          mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+          echo "=== VM_SIM_BEGIN ==="
+          /bin/uname -a
+          cat /proc/cmdline
+          echo
+          if [ -d /sys/bus/platform/drivers/unisoc-wcn-boot ]; then
+            echo "VM_SIM: unisoc-wcn-boot driver registered"
+          else
+            echo "VM_SIM: unisoc-wcn-boot driver MISSING"
+          fi
+          for p in auto_power sdio_transport sdio_readback pub_int_en0 gnss_readback gnss_upload gnss_start upload_firmware start_core; do
+            f="/sys/module/unisoc_wcn_boot/parameters/$p"
+            if [ -f "$f" ]; then
+              echo "VM_SIM_PARAM $p=$(cat "$f")"
+            fi
+          done
+          echo "VM_SIM_MODEL $(cat /sys/firmware/devicetree/base/model 2>/dev/null || echo unknown)"
+          echo "=== VM_SIM_DONE ==="
+          poweroff -f
+          EOF
+          chmod +x vm/root/init
+          (cd vm/root && find . -print0 | cpio --null -o --format=newc | gzip -9) \
+            > vm/initramfs.cpio.gz
+          set +e
+          timeout 120 qemu-system-aarch64 \
+            -machine virt -cpu cortex-a53 -smp 1 -m 512M \
+            -nographic -no-reboot \
+            -kernel kernel/arch/arm64/boot/Image \
+            -initrd vm/initramfs.cpio.gz \
+            -append "console=ttyAMA0,115200 earlycon=pl011,0x09000000 rdinit=/init panic=-1 loglevel=7" \
+            > vm/qemu.log 2>&1
+          rc=$?
+          set -e
+          echo "qemu exit code: $rc"
+          cat vm/qemu.log
+          grep -q 'Linux version' vm/qemu.log
+          grep -q 'VM_SIM: unisoc-wcn-boot driver registered' vm/qemu.log
+          grep -q 'VM_SIM_DONE' vm/qemu.log
 
       - name: Upload artefacts
         uses: actions/upload-artifact@v4
