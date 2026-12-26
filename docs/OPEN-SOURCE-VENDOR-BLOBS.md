@@ -111,8 +111,9 @@ userspace and may remain unavailable in a pure mainline userspace.
 Staged compile-only groundwork exists: a Mailbox R2 controller (`UNISOC_MAILBOX_R2`),
 an 8-byte short-message SIPC transport (`UNISOC_SIPC`) and a read-only
 `unisoc,modem` syscon parser (`UNISOC_MODEM_LOADER`), wired through patch
-`0009` and the board config fragment.  No board DT mailbox/SIPC/modem node is
-enabled yet, and none of these have run on hardware.  The SIPC driver carries
+`0009` and the board config fragment, and CI run `51955856907` compiles them
+on arm64.  No board DT mailbox/SIPC/modem node is enabled yet, and none of
+these have run on hardware.  The SIPC driver carries
 only the mailbox short-message path (no shared-memory ring mapping, spipe/sbuf
 or remote open/close handshake), and the modem syscon driver never resets or
 power-gates on probe.  The stock DT already describes `sipc-virt` (LTE/pmsys

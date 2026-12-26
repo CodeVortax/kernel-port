@@ -426,7 +426,10 @@ Source (`vendor-kernel-5.15`):
   model; OOB outbox window is `outbox_base + SPRD_MBOX_SPAN * id` (matches
   vendor xlate); chans are allocated before IRQs are requested; `flush()`
   completes TX via `mbox_chan_txdone()`.
-- **Still needed:** CI compile pass; enable and verify the DT node on hardware;
+- **CI status:** compile-checked green in run `51955856907` along with the WCN
+  boot/core, SIPC and modem syscon objects; QEMU smoke still cannot exercise
+  the R2 controller hardware.
+- **Still needed:** enable and verify the DT node on hardware;
   vendor RX FIFO for messages arriving before a client binds, CPU PM wakeup
   notifier, and runtime mailbox/SIPC tests.
 
@@ -449,6 +452,9 @@ Source (`vendor-kernel-5.15`):
   `unisoc_sipc_ch_open()`/`ch_close()` only manage local RX-cache state (no
   remote OPEN/CLOSE handshake). The ring layout constants in the header are
   reference only and are not mapped.
+- **CI status:** run `51955856907` compiled the SIPC short-message file after
+  `ca42fa3` added `<linux/mailbox_controller.h>` for `mbox_chan_txdone()` (the
+  first run, `51953700150`, failed on that implicit declaration).
 - **Still needed for modem bring-up:** map the reserved smem/ring window,
   implement the remote smsg open/close handshake and spipe/sbuf/sblock layers,
   add `sprd_modem_loader` control logic (currently read-only), enable DT nodes,
