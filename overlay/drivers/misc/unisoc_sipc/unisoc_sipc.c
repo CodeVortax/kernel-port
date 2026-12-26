@@ -16,6 +16,7 @@
 #include <linux/io.h>
 #include <linux/jiffies.h>
 #include <linux/mailbox_client.h>
+#include <linux/mailbox_controller.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
@@ -186,9 +187,10 @@ int unisoc_sipc_send(u8 dst, const struct unisoc_smsg *msg, int timeout_ms)
 		return ret;
 
 	/*
-	 * The mailbox controller has no TX-done IRQ; the client completes the
-	 * controller transaction.  With a timeout, mbox_flush() busy-waits for
-	 * the hardware channel and calls mbox_chan_txdone() on success.
+	 * The controller uses the vendor txdone_irq=true model but completions
+	 * are driven manually by the client.  With a timeout, mbox_flush()
+	 * busy-waits for the hardware channel and calls mbox_chan_txdone() on
+	 * success; otherwise complete the transaction right after queueing.
 	 */
 	if (timeout_ms > 0) {
 		ret = mbox_flush(ipc->chan, timeout_ms);
