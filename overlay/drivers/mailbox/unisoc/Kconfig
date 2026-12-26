@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config UNISOC_MAILBOX_R2
+	tristate "Unisoc Mailbox R2 controller (UMS9230 / Hulk)"
+	depends on (ARCH_SPRD || COMPILE_TEST) && MAILBOX && MFD_SYSCON && OF
+	help
+	  Minimal Linux 7.1 mailbox controller driver for the Unisoc UMS9230
+	  R2 mailbox hardware (compatible "unisoc,mailbox"). Prerequisite for
+	  SIPC and modem bring-up on RMX3830 (ums9230-hulk).

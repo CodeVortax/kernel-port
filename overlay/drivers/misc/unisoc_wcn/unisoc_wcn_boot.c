@@ -1667,11 +1667,13 @@ static void unisoc_wcn_boot_work(struct work_struct *work)
 		dev_warn(wcn->dev, "CALI handshake failed: %d (continuing to poll)\n", ret);
 	ret = unisoc_wcn_wait_ready(wcn);
 	dev_info(wcn->dev, "WCN boot %s\n", ret ? "FAILED" : "complete");
+#if IS_ENABLED(CONFIG_UNISOC_WCN_CORE)
 	if (!ret) {
 		ret = unisoc_wcn_core_attach(wcn->dev);
 		if (ret)
 			dev_warn(wcn->dev, "WCN core attach failed: %d\n", ret);
 	}
+#endif
 }
 
 #define WCN_SCAN_RETRIES 100U
@@ -1855,7 +1857,9 @@ static void unisoc_wcn_sdio_remove(struct sdio_func *func)
 		return;
 
 	cancel_work_sync(&wcn->boot_work);
+#if IS_ENABLED(CONFIG_UNISOC_WCN_CORE)
 	unisoc_wcn_core_detach();
+#endif
 	mutex_lock(&wcn->lock);
 	sdio_claim_host(func);
 	ret = sdio_disable_func(func);

@@ -1,6 +1,6 @@
 # Open-source vendor-blob plan (RMX3830 / UMS9230 Hulk)
 
-Date: **2026-12-25**
+Date: **2026-12-26**
 Status: **open-source driver work started; no vendor stack works on hardware yet**.
 
 This document is the public map for replacing the phone's 5.15 Android vendor
@@ -41,6 +41,8 @@ extractor output into `/lib/firmware` instead.
 | Piece | Where | State |
 |---|---|---|
 | Marlin3 Lite WCN/GNSS boot driver | `overlay/drivers/misc/unisoc_wcn/unisoc_wcn_boot.c` | GPL-2.0-only; clean-room power sequencing, raw image validation, SDIO boot transport with post-power-on card scan, guarded WCN/GNSS upload/start and PUB_INT_EN0 gates; no hardware run yet |
+| Open WCN service core | `overlay/drivers/misc/unisoc_wcn/unisoc_wcn_core.{c,h}` | compact SDIO packet/channel/mbuf core built in with the boot driver; attach after boot succeeds and default-off via `unisoc_wcn_core.enable=0`; compile-wired, not a WLAN/BT/FM stack |
+| Mailbox R2 + SIPC smsg + modem syscon | `overlay/drivers/mailbox/unisoc/`, `overlay/drivers/misc/unisoc_sipc/`, patch `0009` | compile-wired staged drivers: Mailbox R2 controller, 8-byte short-message SIPC transport, read-only `unisoc,modem` syscon parser; no board DT nodes enabled and no hardware test yet |
 | SDIO-only host fix | `overlay/patches/0008-mmc-sdhci-sprd-no-card-polling-sdio.patch` | clears `MMC_CAP_NEEDS_POLL` when DT has both `no-sd` and `no-mmc`; the WCN driver now calls `mmc_detect_change()` after power-on |
 | Function-0 SDIO access | same WCN driver | uses public `sdio_f0_readb()`/`sdio_f0_writeb()` with `MMC_QUIRK_LENIENT_FN0` on the card; fake `struct sdio_func` removed (Q37) |
 | Board DTS / config fragment | `overlay/arch/arm64/boot/dts/sprd/`, `overlay/arch/arm64/configs/` | `sdio1` and WCN node enabled for the gated readback test; Panfrost GPU node/config enabled |
@@ -70,13 +72,16 @@ Ordered by dependency.  `Q*` references are the open questions in
    (`mem_pd_save_bin`, `slp_mgr_reset`) and Q43 (GNSS calibration writeback
    and power-domain close/reopen) remain open.
 3. **Bring in the full WCN service stack.**  The boot driver is deliberately
-   not Wi-Fi/BT/FM yet.  The next port is the open-source WCN core and WLAN
-   transport, with `FLAG_WCN_USER` / `CONFIG_UNISOC_WCN_BSP_USER_VARIANT`
-   defined so a failed loopcheck resets the chip instead of killing the SDIO
-   card until reboot (see `docs/RESEARCH-VENDOR-BLOBS.md`).  E5-7.2 is the
-   closest working 7.x reference, but its WCN core is a different vendor
-   snapshot; a file-by-file merge and C51 hardware testing are required
-   (Q45).
+   not Wi-Fi/BT/FM yet.  A compact open WCN service core (function-1 packet
+   transport, wake/public IRQ handlers, channel/mbuf API) is built with the
+   boot driver and attaches only after a successful boot handshake, gated by
+   `unisoc_wcn_core.enable=1` (default off).  It is not a WLAN stack: the next
+   step is adapting an open WLAN service driver over that core, with
+   `FLAG_WCN_USER` / `CONFIG_UNISOC_WCN_BSP_USER_VARIANT` defined so a failed
+   loopcheck resets the chip instead of killing the SDIO card until reboot
+   (see `docs/RESEARCH-VENDOR-BLOBS.md`).  E5-7.2 is the closest working 7.x
+   reference, but its WCN core is a different vendor snapshot; a file-by-file
+   merge and C51 hardware testing are required (Q45).
 4. **Wi-Fi/BT/FM userspace plumbing.**  Add `cfg80211`/mac80211 and the WLAN
    combo driver, BT HCI tty (`CONFIG_BT_HCIUART_SPRD`) and the board ini
    paths, then test scan/associate, BT probe and FM separately.  Never copy
@@ -103,11 +108,18 @@ userspace and may remain unavailable in a pure mainline userspace.
 
 ### Modem / SIPC / Trusty
 
-Nothing has been ported yet.  The stock DT already describes `sipc-virt`
-(LTE/pmsys cores), `modem@0/1`, the mailbox and Trusty.  Audit the E5-7.2 and
-MU300 SIPC/SIPA/modem ports, confirm the C51 memory windows and whether SIPA
-exists (Q46), then add a staged probe.  Keep the modem firmware as a
-user-supplied extracted binary.
+Staged compile-only groundwork exists: a Mailbox R2 controller (`UNISOC_MAILBOX_R2`),
+an 8-byte short-message SIPC transport (`UNISOC_SIPC`) and a read-only
+`unisoc,modem` syscon parser (`UNISOC_MODEM_LOADER`), wired through patch
+`0009` and the board config fragment.  No board DT mailbox/SIPC/modem node is
+enabled yet, and none of these have run on hardware.  The SIPC driver carries
+only the mailbox short-message path (no shared-memory ring mapping, spipe/sbuf
+or remote open/close handshake), and the modem syscon driver never resets or
+power-gates on probe.  The stock DT already describes `sipc-virt` (LTE/pmsys
+cores), `modem@0/1`, the mailbox and Trusty.  Next: compile-verify the current
+slice, then audit the E5-7.2 and MU300 SIPC/SIPA/modem ports, confirm the C51
+memory windows and whether SIPA exists (Q46), enable DT nodes and add a staged
+probe.  Keep the modem firmware as a user-supplied extracted binary.
 
 ### Shared bring-up gates (not vendor-blob-specific, but they gate every test)
 

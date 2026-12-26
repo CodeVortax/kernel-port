@@ -157,6 +157,11 @@ static int run(void)
 	else
 		puts("VM_SIM: unisoc-wcn-boot driver MISSING\n");
 
+	if (path_exists("/sys/module/unisoc_wcn_core/parameters/enable"))
+		puts("VM_SIM: unisoc-wcn-core object registered\n");
+	else
+		puts("VM_SIM: unisoc-wcn-core object MISSING\n");
+
 	for (i = 0; i < sizeof(params) / sizeof(params[0]); i++) {
 		u64 pos = 0;
 

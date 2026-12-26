@@ -27,3 +27,20 @@ config UNISOC_WCN_BOOT
 
 	  To compile this driver as a module, choose M here: the module will be
 	  called unisoc_wcn_boot.
+
+config UNISOC_WCN_CORE
+	bool "Open Unisoc Marlin3 Lite WCN service core (SDIO packet transport)"
+	depends on UNISOC_WCN_BOOT
+	default y
+	help
+	  Compact open-source WCN service core for the Marlin3 Lite SDIO
+	  packet transport. It owns the function-1 packet window, the wake and
+	  public-interrupt lines, the public-interrupt register handlers and
+	  the channel/mbuf API used by future WLAN/BT/GNSS service drivers.
+
+	  This is built in only when the boot transport is built in, because
+	  the boot transport calls its attach/detach hooks directly. Runtime
+	  attach is default-off via the unisoc_wcn_core.enable=0 module
+	  parameter and happens only after firmware upload, reset, CALI and
+	  the ready handshake have succeeded. It is not a complete WLAN/BT/FM
+	  stack and does not by itself make Wi-Fi work.

@@ -786,6 +786,7 @@ err_out:
 	mutex_unlock(&wcn_core_lifecycle_lock);
 	return ret;
 }
+EXPORT_SYMBOL_GPL(unisoc_wcn_core_attach);
 
 void unisoc_wcn_core_detach(void)
 {
@@ -839,6 +840,7 @@ void unisoc_wcn_core_detach(void)
 	wcn_core.dev = NULL;
 	mutex_unlock(&wcn_core_lifecycle_lock);
 }
+EXPORT_SYMBOL_GPL(unisoc_wcn_core_detach);
 
 int unisoc_wcn_core_register_channel(struct mchn_ops_t *ops)
 {
@@ -873,6 +875,7 @@ int unisoc_wcn_core_register_channel(struct mchn_ops_t *ops)
 	mutex_unlock(&slot->cb_lock);
 	return 0;
 }
+EXPORT_SYMBOL_GPL(unisoc_wcn_core_register_channel);
 
 int unisoc_wcn_core_unregister_channel(struct mchn_ops_t *ops)
 {
@@ -893,6 +896,7 @@ int unisoc_wcn_core_unregister_channel(struct mchn_ops_t *ops)
 	wcn_pool_cleanup(&slot->pool);
 	return 0;
 }
+EXPORT_SYMBOL_GPL(unisoc_wcn_core_unregister_channel);
 
 int unisoc_wcn_core_alloc_mbuf(int chn, struct mbuf_t **head,
 			       struct mbuf_t **tail, int *num)

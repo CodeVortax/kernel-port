@@ -5,7 +5,7 @@ see `AGENTS.md` for the rules.
 
 Status legend: `DONE` · `WIP` · `BLOCKED` · `TODO`
 
-Current date (UTC): **2026-12-25**
+Current date (UTC): **2026-12-26**
 
 ---
 
@@ -52,6 +52,7 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F23 | Pstore diagnostic vendor_boot | **WIP** | `scripts/make-pstore-diag-vendor-boot.sh` replaces the stock vendor ramdisk `/init` with a wrapper that copies `/sys/fs/pstore/*` + dmesg to `/metadata/pstore-diag` before exec'ing `/system/bin/init`; CI workflow `.github/workflows/pstore-diag.yml` (run `50500723085`) published pre-release `c51-pstore-diag-bundle-20261219`: `c51-pstore-diag-bundle.zip` 38,039,353 B sha256 `799ccd17…`, boot `609a7d52…`, vendor_boot `3c7429c7…`; tester started it 3× but `/metadata/pstore-diag` is absent and pstore empty; `sysdumpdb.bin` has a 00:42 report but only a 5.15 GrayRavens Oops. `metadata` = `mmcblk0p55`; v2 repacker now scans sysfs for `PARTNAME=metadata`, creates the node, tries ext4 then f2fs, and `scripts/parse-sysdumpdb.py` extracts streams/strings (local v2 vendor_boot sha `fe031f93…`), not yet released or tested |
 | F24 | Boot watchdog keepalive + unit-2 panel DTB | **WIP** | `CONFIG_WATCHDOG`/`CONFIG_SPRD_WATCHDOG` enabled; patch `0006` detects the LK-enabled counter, sets `WDOG_HW_RUNNING`, reloads it and adds a ping op; patch `0007` adds the ChipOne ICNL9916C-INX driver (168 MHz, C51 timing0, vendor init/CABC tables, optional reset, optional i2c4 0x3e power); `ums9230-hulk-icnl9916c.dtb` builds beside `ums9230-hulk.dtb`; static checks green, CI/hardware not run |
 | F25 | Open-source WCN host scan/function-0 cleanup + license/docs | **WIP** | local branch `rmx3830/open-wcn` pushed to `origin`; WCN driver uses public `sdio_f0_readb()`/`sdio_f0_writeb()` with `MMC_QUIRK_LENIENT_FN0` (fake func0 removed, Q37 static), finds the `mmc_host` and calls `mmc_detect_change()` after power-on; patch `0008` clears `MMC_CAP_NEEDS_POLL` on SDIO-only `sdhci-sprd` hosts; root `LICENSE` (GPL-2.0-only), `docs/OPEN-SOURCE-VENDOR-BLOBS.md`, read-only `scripts/pull-firmware.py`; DTB/fdtoverlay/patch/script/static checks pass; CI run `51821173409` green including QEMU virt VM smoke test (driver registered, default-off params); hardware/WCN card scan still untested |
+| F26 | WCN core + Mailbox R2/SIPC/modem compile wiring | **WIP** | `CONFIG_UNISOC_WCN_CORE` built in with boot driver and gated attach/detach + exports; mailbox R2/SIPC/read-only modem syscon drafts reviewed and compile-wired via patch `0009`, fragment and CI config checks; QEMU smoke checks core object; CI not yet run after these changes |
 
 ---
 
@@ -87,6 +88,63 @@ evidence changes.
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
 
 ---
+
+## 2026-12-26 — session 47: WCN core integration + mailbox/SIPC review and wiring
+
+**State:** Local-only work on `rmx3830/open-wcn`; no hardware test.  This
+slice compiles the previously untracked WCN core and modem-groundwork drafts
+by wiring them into Kconfig/Makefile/fragment/CI, and fixes review findings
+before the first CI build.  Local checks: patches 0004+0009 apply cleanly to
+the pinned fork files; workflow YAML parses; no overlay path overwrites a base
+kernel file; `git diff --check` clean.  No kernel build is possible in Termux,
+so GitHub Actions is the compile test.
+
+- **WCN core integration:** added `CONFIG_UNISOC_WCN_CORE` (built-in bool,
+  depends on `UNISOC_WCN_BOOT`, default y); split the WCN Makefile objects so
+  a boot-only module build does not link core; gated boot attach/detach with
+  `IS_ENABLED(CONFIG_UNISOC_WCN_CORE)`; exported core
+  attach/detach/register/unregister APIs.  Fragment enables
+  `CONFIG_UNISOC_WCN_CORE=y`; CI checks the config and QEMU smoke checks
+  `/sys/module/unisoc_wcn_core/parameters/enable`.
+- **Mailbox R2:** moved the untracked draft from `overlay/drivers/mailbox/`
+  to `overlay/drivers/mailbox/unisoc/` so it cannot overwrite the kernel's
+  base `Kconfig`/`Makefile`; added patch `0009` to source/enter that directory.
+  Review fixes: set `txdone_irq = true` (vendor/SIPC completion model),
+  computed OOB outbox window as `outbox_base + SPRD_MBOX_SPAN * id`, allocated
+  mailbox chans before requesting IRQs, and used `udelay(1)` in `flush()`.
+  Added `OF` dependency; Kconfig remains tristate and is compile-only in the
+  current fragment.
+- **SIPC (`smsg`):** removed the uninitialized/unmapped ring side-write,
+  completed TX via `mbox_chan_txdone()`/`mbox_flush()`, serialized RX cache
+  reset in `ch_open`, added duplicate-destination `-EBUSY` check, and
+  documented that only the 8-byte mailbox short-message path is implemented
+  (no ring mapping/remote open/close/spipe/sbuf).  Added `OF` dependency and
+  patch 0009 wiring for the directory.
+- **Modem syscon helper:** added missing `linux/sprintf.h`/`linux/string.h`
+  includes and fixed bool format argument; remains read-only on probe.
+- **Fragment/CI:** enabled `CONFIG_MFD_SYSCON`, `CONFIG_UNISOC_MAILBOX_R2`,
+  `CONFIG_UNISOC_SIPC`, `CONFIG_UNISOC_MODEM_LOADER`, `CONFIG_UNISOC_WCN_CORE`
+  and added them to the CI required-config loop.  Current board DTS enables
+  none of the mailbox/SIPC/modem nodes, so those drivers are compile-tested
+  only.
+- **Docs:** updated `agy.md` sections 16–18 and
+  `docs/OPEN-SOURCE-VENDOR-BLOBS.md` with the current staging/limits.
+
+**WIP / next:** wait for CI compile/QEMU result on this push; if green,
+record the run and ask the tester for WCN dmesg/pstore/UART (card scan,
+function-0, gate checks) and slot-B/COM5 confirmations.  Remaining code work:
+WLAN service driver over the WCN core, mailbox RX FIFO/CPU-PM wake, SIPC
+ring/smem + open/close handshake, staged modem control.
+
+---
+
+## 2026-12-25 — session 46: WCN core wired + Mailbox R2 driver drafted
+
+- **WCN core:** Wired `unisoc_wcn_core_attach(wcn->dev)` / `unisoc_wcn_core_detach()` into `overlay/drivers/misc/unisoc_wcn/unisoc_wcn_boot.c` and added `unisoc_wcn_core.o` to `overlay/drivers/misc/unisoc_wcn/Makefile`; committed locally as `ccf0276` on `rmx3830/open-wcn` (not pushed, not yet CI-built).
+- **Reverse-engineering notes:** Created `agy.md` (16 sections) consolidating UMW2652 vs SC2355 register maps, `sdio_int` bitfields, `bus_puh_t` packet framing, `wcn_sync_info_t`, `rf.h`/`gnss.h`/`slp_mgr.h`/`mem_pd_mgr.h`/`bufring.h`/`wcn_dump.h`, and modem mailbox/SIPC findings.
+- **Modem prerequisite (Mailbox R2):** Verified UMS9230 uses `CONFIG_UNISOC_MAILBOX_R2=y` (`sprd_gki_sharkl6.fragment:267`) and `mailbox@641c0000` (`ums9230.dtsi:966`). Wrote minimal per-device Linux 7.1 controller `overlay/drivers/mailbox/unisoc-mailbox-r2.c` with `Kconfig` and `Makefile`. Patch `0009` to hook into the pinned fork's `drivers/mailbox/{Kconfig,Makefile}` and CI compile test are still pending.
+- **Modem IPC layer (SIPC `smsg`):** Drafted minimal Linux 7.1 `overlay/drivers/misc/unisoc_sipc/{unisoc_sipc.h,unisoc_sipc.c,Kconfig,Makefile}` (`compatible = "sprd,sipc"`, 8-byte `unisoc_smsg`, `mbox_client` integration, `sprd,smem-info` parser, 256-entry RX cache). Ring-buffer `memremap`, Kconfig/Makefile patch hooks, and CI compile test are still pending.
+- **Modem syscon controller:** Drafted minimal read-only `overlay/drivers/misc/unisoc_sipc/unisoc_modem_loader.c` (`CONFIG_UNISOC_MODEM_LOADER`, `compatible = "unisoc,modem"`, `syscon0..N`/`syscon-names` parser, `version`/`status` sysfs; no reset on probe).
 
 ## 2026-12-25 — session 45: CI build test + QEMU virt VM smoke test
 

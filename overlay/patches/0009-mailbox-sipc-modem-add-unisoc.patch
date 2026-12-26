@@ -1,0 +1,31 @@
+--- a/drivers/mailbox/Kconfig
++++ b/drivers/mailbox/Kconfig
+@@ -399,4 +399,5 @@
+ 	  or HS-mode hypervisor). Say Y here, unless you are sure you do not
+ 	  need this.
+ 
++source "drivers/mailbox/unisoc/Kconfig"
+ endif
+--- a/drivers/mailbox/Makefile
++++ b/drivers/mailbox/Makefile
+@@ -84,3 +84,5 @@
+ obj-$(CONFIG_BCM74110_MAILBOX)	+= bcm74110-mailbox.o
+ 
+ obj-$(CONFIG_RISCV_SBI_MPXY_MBOX)	+= riscv-sbi-mpxy-mbox.o
++
++obj-$(CONFIG_UNISOC_MAILBOX_R2)	+= unisoc/
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -662,4 +662,5 @@
+ source "drivers/misc/amd-sbi/Kconfig"
+ source "drivers/misc/rp1/Kconfig"
+ source "drivers/misc/unisoc_wcn/Kconfig"
++source "drivers/misc/unisoc_sipc/Kconfig"
+ endmenu
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -76,3 +76,4 @@
+ obj-y				+= amd-sbi/
+ obj-$(CONFIG_MISC_RP1)		+= rp1/
+ obj-$(CONFIG_UNISOC_WCN_BOOT)	+= unisoc_wcn/
++obj-y				+= unisoc_sipc/

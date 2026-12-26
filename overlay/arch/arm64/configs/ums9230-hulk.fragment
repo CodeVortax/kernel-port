@@ -254,9 +254,22 @@ CONFIG_DM_LINEAR=y
 # WCN/GNSS boot transport and firmware validation for the Marlin3 Lite
 # subsystem.  It powers/resets the chip, validates the raw firmware images and
 # provides the polled SDIO boot transport plus guarded GNSS upload/start and
-# PUB_INT_EN0 pre-start gates, all behind default-off module parameters.  It
-# is enabled so the code stays compile-tested; the DT nodes remain disabled.
+# PUB_INT_EN0 pre-start gates, all behind default-off module parameters.  The
+# open service core is built in with the boot driver; it only attaches after a
+# successful boot handshake and stays default-off via unisoc_wcn_core.enable.
+# Both are enabled so the code stays compile-tested; the DT nodes remain
+# disabled.
 CONFIG_UNISOC_WCN_BOOT=y
+CONFIG_UNISOC_WCN_CORE=y
+
+# Modem mailbox/SIPC groundwork: Mailbox R2 controller, short-message SIPC
+# transport and the read-only modem syscon helper.  The current board DTS has
+# no mailbox/sipc/modem nodes enabled, so these are compile-tested only until
+# the DT bring-up stage.
+CONFIG_MFD_SYSCON=y
+CONFIG_UNISOC_MAILBOX_R2=y
+CONFIG_UNISOC_SIPC=y
+CONFIG_UNISOC_MODEM_LOADER=y
 
 # Hardware watchdog.  LK enables it from miscdata before jumping to Linux;
 # watchdog core handles the already-running timer once probe marks it

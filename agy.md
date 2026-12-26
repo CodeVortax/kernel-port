@@ -385,9 +385,85 @@ Source (`vendor-kernel-5.15`):
   2. Call `unisoc_wcn_core_detach()` in `sdio_remove` / module exit before clearing the transport pointer.
   3. Trigger CI build on `rmx3830/open-wcn` to verify compilation of `unisoc_wcn_core.o` + `unisoc_wcn_boot.o` together.
 
+---
 
+## 15. Modem / Mailbox / SIPC Architecture (`vendor-kernel-5.15`)
 
+Source (`vendor-kernel-5.15`):
+- `drivers/unisoc_platform/modem/mailbox/unisoc-mailbox.h`
+- `drivers/unisoc_platform/modem/sipc/sipc_priv.h`
 
+### `unisoc-mailbox.h` (AP ↔ CP doorbell controller)
+- Standard Linux `struct mbox_controller` wrapper (`struct sprd_mbox_priv`) with `inbox_base`, `outbox_base`, `common_base`, `inbox_irq`, `outbox_irq`, `outbox_fifo_depth`, and optional OOB (`oob_outbox_base`, `oob_irq`).
+- Two PHY variants selected by Kconfig: `CONFIG_UNISOC_MAILBOX_R1` (`sprd_mbox_phy_r1_init`) and `CONFIG_UNISOC_MAILBOX_R2` (`sprd_mbox_phy_r2_init`).
+- `struct sprd_mbox_phy_ops`: `startup`, `shutdown`, `flush`, `send`, `inbox_isr`, `outbox_isr`, `outbox_has_irq`.
+
+### `sipc_priv.h` (shared-memory IPC on top of mailbox)
+- Backends: `SIPC_BASE_MBOX = 0`, `SIPC_BASE_PCIE = 1`, `SIPC_BASE_IPI = 2`.
+- Memory types: `SMEM_LOCAL = 0`, `SMEM_PCIE = 1` (`struct smem_item`: `smem_base`, `smem_size`, `dst_smem_base`).
+- `struct smsg_channel`: 256-entry RX message cache (`SMSG_CACHE_NR = 256`), `rxwait` waitqueue, `rxlock`, and power-management locks (`tx_pms`, `rx_pms`).
+- `struct smsg_ipc`: binds a `struct mbox_client` / `struct mbox_chan` to power-of-2 TX/RX ring buffers (`txbuf_addr`/`txbuf_size`, `rxbuf_addr`/`rxbuf_size`, plus `rdptr`/`wrptr` and `ring_base`/`ring_size`).
+
+---
+
+## 16. Minimal Unisoc Mailbox R2 Driver (`overlay/drivers/mailbox/unisoc/`)
+
+- **Confirmed PHY version:** `vendor-kernel-5.15/arch/arm64/configs/sprd_gki_sharkl6.fragment:267` sets `CONFIG_UNISOC_MAILBOX_R2=y` (R1 is NOT set).
+- **Verified UMS9230 DT node (`vendor-kernel-5.15/arch/arm64/boot/dts/sprd/ums9230/ums9230.dtsi:966`):**
+  - `mailbox@641c0000`, `compatible = "unisoc,mailbox"`, `#mbox-cells = <2>`
+  - `reg`: `inbox` `0x641c0000`, `outbox` `0x641d0000`, `common` `0x641e0000` (each `0x10000`)
+  - `sprd,mailbox_clk = <&aon_apb_regs 0x4 0x4>`
+  - `interrupts`: `inbox` (GIC_SPI 82), `outbox` (GIC_SPI 83), `oob-outbox` (GIC_SPI 84)
+- **Files:** `overlay/drivers/mailbox/unisoc/unisoc-mailbox-r2.c`, `Kconfig`
+  (`CONFIG_UNISOC_MAILBOX_R2`), `Makefile`.
+- **Integration (2026-12-26):** patch
+  `0009-mailbox-sipc-modem-add-unisoc.patch` sources
+  `drivers/mailbox/unisoc/Kconfig` and adds
+  `obj-$(CONFIG_UNISOC_MAILBOX_R2) += unisoc/`; the board fragment enables
+  `CONFIG_MFD_SYSCON=y` and `CONFIG_UNISOC_MAILBOX_R2=y` (compile-only: the
+  current board DTS has no mailbox node enabled).
+- **Review fixes:** `txdone_irq = true` matches the vendor/SIPC completion
+  model; OOB outbox window is `outbox_base + SPRD_MBOX_SPAN * id` (matches
+  vendor xlate); chans are allocated before IRQs are requested; `flush()`
+  completes TX via `mbox_chan_txdone()`.
+- **Still needed:** CI compile pass; enable and verify the DT node on hardware;
+  vendor RX FIFO for messages arriving before a client binds, CPU PM wakeup
+  notifier, and runtime mailbox/SIPC tests.
+
+---
+
+## 17. Minimal Unisoc SIPC (`smsg`) Driver (`overlay/drivers/misc/unisoc_sipc/`)
+
+- **Verified wire ABI (`vendor-kernel-5.15/include/linux/sipc.h` & `drivers/unisoc_platform/modem/sipc/smsg.c`):**
+  - `struct unisoc_smsg` (`__packed`, 8 bytes): `u8 channel`, `u8 type`, `u16 flag`, `u32 value`.
+  - Processors: `SIPC_ID_PSCP = 5` (`sipc-lte`, `core@5`, `mboxes = <&mailbox 2 0>`), `SIPC_ID_PM_SYS = 6` (`core@6`).
+  - Shared-memory ring buffer: `TXBUF` `0x000` (1 KiB), `RXBUF` `0x400` (1 KiB), header at `0x800` (`tx_rdptr +0`, `tx_wrptr +4`, `rx_rdptr +8`, `rx_wrptr +12`).
+- **Files:** `overlay/drivers/misc/unisoc_sipc/{unisoc_sipc.h,unisoc_sipc.c,Kconfig,Makefile}`
+  (`CONFIG_UNISOC_SIPC`), plus the modem syscon file below. Integration
+  (2026-12-26): patch 0009 sources `drivers/misc/unisoc_sipc/Kconfig` and adds
+  `obj-y += unisoc_sipc/`; fragment enables `CONFIG_UNISOC_SIPC=y`. Current
+  board DTS has no `sprd,sipc` node, so this is compile-only.
+- **Scope/limitations:** only the 8-byte mailbox short-message path is
+  implemented. `unisoc_sipc_send()` completes the mailbox transaction with
+  `mbox_chan_txdone()` / `mbox_flush()`; unmapped ring writes were removed.
+  `unisoc_sipc_ch_open()`/`ch_close()` only manage local RX-cache state (no
+  remote OPEN/CLOSE handshake). The ring layout constants in the header are
+  reference only and are not mapped.
+- **Still needed for modem bring-up:** map the reserved smem/ring window,
+  implement the remote smsg open/close handshake and spipe/sbuf/sblock layers,
+  add `sprd_modem_loader` control logic (currently read-only), enable DT nodes,
+  and verify on hardware.
+
+---
+
+## 18. Minimal Unisoc Modem Syscon Controller (`unisoc_modem_loader.c`)
+
+- **Source (`vendor-kernel-5.15`):**
+  - `drivers/unisoc_platform/modem/modem_loader/sprd_modem_loader.{h,c}`
+  - `arch/arm64/boot/dts/sprd/ums9230/modem.dtsi` (`pmsys: modem@0`, `modem: modem@1`)
+- **Verified DT properties:** `compatible = "unisoc,modem"`, `syscon0..N` + `syscon-names` (`shutdown`, `deepsleep`, `corereset`, `sysreset`, `dspreset`, `getstatus`, `fshutdown`, `autoshutdown`), `0xff` = invalid/unused offset, `sprd,version = <0x02>`, optional `sprd,decoup`.
+- **File:** `overlay/drivers/misc/unisoc_sipc/unisoc_modem_loader.c` (`CONFIG_UNISOC_MODEM_LOADER`, enabled in the fragment for compile-only).
+- **Safety:** read-only probe (exposes `version` and `status` sysfs attributes only); does **not** reset or power-gate the modem on probe. Still needs DT enablement, register/syscon verification on hardware, and later staged reset/firmware-load logic.
 
 
 

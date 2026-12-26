@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config UNISOC_SIPC
+	tristate "Unisoc SIPC smsg IPC over mailbox (UMS9230 / Hulk)"
+	depends on (ARCH_SPRD || COMPILE_TEST) && MAILBOX && OF
+	help
+	  Minimal Linux 7.1 SIPC short-message (smsg) IPC driver over the
+	  Unisoc Mailbox R2 controller. This initial layer only carries the
+	  8-byte mailbox short message; shared-memory rings, spipe/sbuf and
+	  remote open/close handshakes are not implemented yet.
+
+config UNISOC_MODEM_LOADER
+	tristate "Unisoc modem syscon controller (UMS9230 / Hulk)"
+	depends on (ARCH_SPRD || COMPILE_TEST) && MFD_SYSCON && OF
+	help
+	  Minimal read-only Linux 7.1 syscon controller for "unisoc,modem"
+	  nodes (pmsys / modem). Does not assert reset or power-gate on probe.
