@@ -64,11 +64,11 @@ Both vendor forks already existed on the account, so they were reused rather tha
 | `vendor-kernel-5.15` | `realme/ums9230_v_15.0` | vendor drop at `b5a613a` |
 | `vendor-dt-modules-5.15` | `realme/ums9230_v_15.0` | vendor drop at `090fbf4` |
 
-Obsolete branches already fully merged into `open-wcn` (`overlay`, `audio-thermal-wip`,
-`emmc-wip`, `full-live-wip`, `full-wip`, `pmic-extras`, `re-wcn`, `wdt-icnl9916c-test`)
-were removed on 2027-01-01; their commits remain reachable from `open-wcn`.  `realme` and
-`upstream` remotes have push URLs set to `DISABLE` on purpose — pushes can only reach your
-own forks.
+Obsolete/superseded branches whose content is contained in `open-wcn` (`overlay`,
+`audio-thermal-wip`, `emmc-wip`, `full-live-wip`, `full-wip`, `pmic-extras`, `re-wcn`,
+`wdt-icnl9916c-test`) were removed on 2027-01-01; all but the stale `overlay` snapshot are
+also direct ancestors of `open-wcn`.  `realme` and `upstream` remotes have push URLs set to
+`DISABLE` on purpose — pushes can only reach your own forks.
 
 ## Working-tree sizes (sparse state)
 

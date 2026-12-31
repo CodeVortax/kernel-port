@@ -130,11 +130,13 @@ the push triggers GitHub Actions, which has not been observed here.
   parser-unknowns manually reviewed.  Remaining risk is compile/runtime
   behavior, not a known API mismatch.
 - **Branch organization:** set `rmx3830/open-wcn` as the canonical GitHub
-  default branch; removed obsolete remote/local branches already fully merged
-  into `open-wcn` (`overlay`, `audio-thermal-wip`, `emmc-wip`, `full-live-wip`,
-  `full-wip`, `pmic-extras`, `re-wcn`, `wdt-icnl9916c-test`); kept unmerged
-  feature snapshots (`charger-live-wip`, `fb-fallback`, `fgu-wip`,
-  `integration`, `panel-ft8057p`, `touch-live-wip`, `usb-wip`) and the legacy
+  default branch; removed obsolete/superseded remote/local branches whose
+  content is contained in `open-wcn` (`overlay`, `audio-thermal-wip`,
+  `emmc-wip`, `full-live-wip`, `full-wip`, `pmic-extras`, `re-wcn`,
+  `wdt-icnl9916c-test`; the stale `overlay` snapshot was not a direct ancestor
+  but had no unique file content left); kept unmerged feature snapshots
+  (`charger-live-wip`, `fb-fallback`, `fgu-wip`, `integration`,
+  `panel-ft8057p`, `touch-live-wip`, `usb-wip`) and the legacy
   `wcn-readback-test` package-release trigger branch.  README,
   `docs/OPEN-SOURCE-VENDOR-BLOBS.md` and `agy.md` now reflect the active branch
   and WIP status.
