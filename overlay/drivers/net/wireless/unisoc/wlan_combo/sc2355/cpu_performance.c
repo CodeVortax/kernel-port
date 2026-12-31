@@ -302,4 +302,3 @@ void sc2355_set_wcn_thread_uclamp(void)
 	}
 }
 #endif
-

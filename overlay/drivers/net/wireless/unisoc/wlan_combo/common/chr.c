@@ -600,4 +600,3 @@ exit:
 	wl_debug("%s, CHR: stop chr_client_thread!\n", __func__);
 	return;
 }
-

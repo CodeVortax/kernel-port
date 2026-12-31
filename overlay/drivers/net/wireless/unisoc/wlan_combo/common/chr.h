@@ -227,4 +227,3 @@ struct sprd_chr *sprd_chr_handle_probe(struct sprd_hif *hif);
 
 
 #endif
-

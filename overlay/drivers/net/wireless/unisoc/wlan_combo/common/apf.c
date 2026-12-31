@@ -754,4 +754,3 @@ int apf_deinit(struct sprd_priv *priv)
 
 	return 0;
 }
-

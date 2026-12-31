@@ -48,4 +48,3 @@ void sc2355_reset_5g_sar_info(void);
 void sc2355_set_5g_sar_info(unsigned char *data);
 u8 sc2355_pw_backoff_band2value(u8 channel);
 #endif
-

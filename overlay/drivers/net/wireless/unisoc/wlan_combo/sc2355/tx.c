@@ -2433,7 +2433,7 @@ out:
 
 void sc2355_tx_send_addba(struct sprd_vif *vif, void *data, int len)
 {
-  	sc2355_tx_ba_mgmt(vif->priv, vif, data, len, CMD_ADDBA_REQ);
+		sc2355_tx_ba_mgmt(vif->priv, vif, data, len, CMD_ADDBA_REQ);
 }
 
 void sc2355_tx_send_delba(struct sprd_vif *vif, void *data, int len)
@@ -2486,4 +2486,3 @@ void sc2355_tx_send_action(struct sprd_vif *vif, void *data, int len)
 		}
 	}
 }
-
