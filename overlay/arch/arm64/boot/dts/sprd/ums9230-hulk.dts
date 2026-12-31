@@ -713,6 +713,16 @@
 		 */
 		/* WCN readback test: no firmware upload or core start is enabled. */
 		status = "okay";
+
+		/*
+		 * Open SC2355 SDIO WLAN service driver.  It has no resources
+		 * of its own: it attaches to unisoc_wcn_core only after the
+		 * boot driver has uploaded firmware and attached the core.
+		 */
+		wlan: wlan {
+			compatible = "sprd,sc2355-sdio-wifi";
+			status = "okay";
+		};
 	};
 };
 

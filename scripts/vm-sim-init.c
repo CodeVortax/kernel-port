@@ -162,6 +162,11 @@ static int run(void)
 	else
 		puts("VM_SIM: unisoc-wcn-core object MISSING\n");
 
+	if (path_exists("/sys/bus/platform/drivers/unisoc-wlan-combo"))
+		puts("VM_SIM: unisoc-wlan-combo driver registered\n");
+	else
+		puts("VM_SIM: unisoc-wlan-combo driver MISSING\n");
+
 	for (i = 0; i < sizeof(params) / sizeof(params[0]); i++) {
 		u64 pos = 0;
 

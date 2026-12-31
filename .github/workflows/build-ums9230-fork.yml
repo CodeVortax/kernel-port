@@ -174,6 +174,8 @@ jobs:
                    CONFIG_SND_SOC_SC2730 CONFIG_SND_SOC_UMS9230_DIGITAL \
                    CONFIG_CHARGER_SGM41512 \
                    CONFIG_UNISOC_WCN_BOOT CONFIG_UNISOC_WCN_CORE \
+                   CONFIG_NETDEVICES CONFIG_WLAN CONFIG_WLAN_VENDOR_UNISOC \
+                   CONFIG_CFG80211 CONFIG_RFKILL CONFIG_UNISOC_WLAN_COMBO \
                    CONFIG_MFD_SYSCON CONFIG_UNISOC_MAILBOX_R2 \
                    CONFIG_UNISOC_SIPC CONFIG_UNISOC_MODEM_LOADER \
                    CONFIG_PSTORE_RAM CONFIG_PSTORE_CONSOLE; do
@@ -208,6 +210,9 @@ jobs:
           file arch/arm64/boot/Image \
                arch/arm64/boot/dts/sprd/ums9230-hulk.dtb \
                arch/arm64/boot/dts/sprd/ums9230-hulk-icnl9916c.dtb
+          test -f drivers/net/wireless/unisoc/wlan_combo/sprd_wlan_combo.o
+          test -f drivers/net/wireless/unisoc/wlan_combo/common/sprd_wlan.o
+          test -f drivers/net/wireless/unisoc/wlan_combo/sc2355/sdio.o
 
       - name: Verify LK DTB root properties
         run: |
@@ -220,6 +225,7 @@ jobs:
             test "$(fdtget -t s "$dtb" / cpuinfo_hardware)" = "Unisoc ums9230"
             test "$(fdtget -t s "$dtb" / soc-module)" = "UMS9230"
             test "$(fdtget -t s "$dtb" / soc-manufacturer)" = "Spreadtrum"
+            test "$(fdtget -t s "$dtb" /sprd-marlin3-mainline/wlan compatible)" = "sprd,sc2355-sdio-wifi"
             echo "LK root sc-id OK: $dtb -> $sc_id"
           done
 
@@ -286,6 +292,7 @@ jobs:
           grep -q 'Linux version' vm/qemu.log
           grep -q 'VM_SIM: unisoc-wcn-boot driver registered' vm/qemu.log
           grep -q 'VM_SIM: unisoc-wcn-core object registered' vm/qemu.log
+          grep -q 'VM_SIM: unisoc-wlan-combo driver registered' vm/qemu.log
           test "$(grep -c '^VM_SIM_PARAM ' vm/qemu.log)" -eq 9
           grep -q 'VM_SIM_DONE' vm/qemu.log
 

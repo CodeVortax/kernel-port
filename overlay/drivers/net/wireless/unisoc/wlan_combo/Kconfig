@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config UNISOC_WLAN_COMBO
+	bool "Unisoc SC2355 SDIO WLAN combo driver"
+	depends on CFG80211 && UNISOC_WCN_CORE
+	help
+	  Open-source SDIO WLAN service driver for the Unisoc SC2355
+	  (Marlin3 Lite) combo.  It attaches to the unisoc_wcn_core SDIO
+	  packet transport and requires user-supplied vendor firmware and
+	  RF calibration/configuration files.
+
+	  This driver provides Wi-Fi only; it does not provide Bluetooth,
+	  FM or GNSS support and cannot load the vendor 5.15 GKI modules.

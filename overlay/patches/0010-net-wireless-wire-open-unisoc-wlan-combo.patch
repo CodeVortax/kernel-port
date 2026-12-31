@@ -1,0 +1,16 @@
+--- a/drivers/net/wireless/unisoc/Kconfig
++++ b/drivers/net/wireless/unisoc/Kconfig
+@@ -25,4 +25,5 @@
+ 	  integrated wireless controller combined with an SC23xx-series
+ 	  chip.
+ 
++source "drivers/net/wireless/unisoc/wlan_combo/Kconfig"
+ endif
+--- a/drivers/net/wireless/unisoc/Makefile
++++ b/drivers/net/wireless/unisoc/Makefile
+@@ -2,3 +2,5 @@
+ obj-$(CONFIG_SC23XX_CORE)	+= sc23xx_wlan.o
+ sc23xx_wlan_sipc-y		+= sipc.o
+ obj-$(CONFIG_SC23XX_SIPC)	+= sc23xx_wlan_sipc.o
++
++obj-$(CONFIG_UNISOC_WLAN_COMBO)	+= wlan_combo/

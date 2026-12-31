@@ -262,6 +262,21 @@ CONFIG_DM_LINEAR=y
 CONFIG_UNISOC_WCN_BOOT=y
 CONFIG_UNISOC_WCN_CORE=y
 
+# Open SC2355 SDIO WLAN service driver.  CFG80211/RFKILL and the networking
+# device/wireless menus are required so CONFIG_UNISOC_WLAN_COMBO is visible;
+# the code is compile-tested and attaches only after unisoc_wcn_core receives
+# the boot handshake.  Runtime needs user-supplied firmware/INI files.
+# The vendor's CONFIG_UCLAMP_TASK branch assumes a specific UMS9230 CPU cluster
+# layout and is intentionally left compile-unverified; keep it disabled while
+# retaining the normal sched_setattr path and the WCN RX-thread compat stub.
+# CONFIG_UCLAMP_TASK is not set
+CONFIG_NETDEVICES=y
+CONFIG_WLAN=y
+CONFIG_WLAN_VENDOR_UNISOC=y
+CONFIG_CFG80211=y
+CONFIG_RFKILL=y
+CONFIG_UNISOC_WLAN_COMBO=y
+
 # Modem mailbox/SIPC groundwork: Mailbox R2 controller, short-message SIPC
 # transport and the read-only modem syscon helper.  The current board DTS has
 # no mailbox/sipc/modem nodes enabled, so these are compile-tested only until
