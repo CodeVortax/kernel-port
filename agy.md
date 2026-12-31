@@ -1,19 +1,37 @@
 # agy.md — Research & Reverse-Engineering Notes for OpenCode (RMX3830 / UMS9230 Hulk)
 
-Date: **2026-12-25**
-Purpose: Consolidated verified facts, register maps, cross-device references, and implementation notes to unblock OpenCode's next steps on **Marlin3 Lite (UMW2652 / SC2355) WCN, Wi-Fi, and Bluetooth** for Linux **7.1.y**.
+Date: **2027-01-01**
+Purpose: Consolidated verified facts, register maps, cross-device references, and implementation notes for **Marlin3 Lite (UMW2652 / SC2355) WCN, Wi-Fi, and Bluetooth** on Linux **7.1.y** (C51 / UMS9230 Hulk).
 
 ---
 
 ## 1. Where OpenCode Left Off
 
-- **Last session:** `ses_da88c50abffeinM4QeYkiRXFRt` (`gentle-forest`, title: *"Apply UMS9230 DRM patch"*).
-- **Stopped because:** OpenCode `FreeUsageLimitError` (HTTP 429) on `deepseek-v4.1-flash-free`, and again on `big-pickle` during auto-compaction.
-- **Task in progress:** Stage 3 of `docs/OPEN-SOURCE-VENDOR-BLOBS.md` — **open Marlin3 Lite WCN core + WLAN SDIO transport**.
-- **Uncommitted working tree files:**
-  - `M overlay/drivers/misc/unisoc_wcn/unisoc_wcn_boot.c` (already exports all 10 `unisoc_wcn_transport_*` symbols: `is_ready`, `get_irqs`, `readl`, `writel`, `dt_read`, `dt_write`, `aon_readb`, `aon_writeb`, `pkt_read`, `pkt_write`).
-  - `?? overlay/drivers/misc/unisoc_wcn/unisoc_wcn_core.h` (defines `mchn_ops_t`, `mbuf_t`, `bus_puh_t`, `UNISOC_WCN_SDIO_BLOCK_SIZE = 840`, `UNISOC_WCN_AON_PUB_INT_*`, and core/transport prototypes).
-  - `?? overlay/drivers/misc/unisoc_wcn/unisoc_wcn_core.c` (already has the `memset` and `for_each_set_bit` fixes OpenCode noted in its reasoning).
+- **Active branch (GitHub default since 2027-01-01):** `rmx3830/open-wcn` on
+  `CodeVortax/kernel-port`.
+- **Task in progress:** open SC2355 SDIO WLAN combo over `unisoc_wcn_core`,
+  stage 3 of `docs/OPEN-SOURCE-VENDOR-BLOBS.md`.
+- **Committed/pushed state:** WCN boot + core + mailbox R2/SIPC/modem
+  compile-wiring was CI-green in run `51955856907` (at `ca42fa3`); the WLAN
+  combo import is committed on top but **not yet CI-compiled or
+  hardware-probed**.
+- **WLAN tree:** `overlay/drivers/net/wireless/unisoc/wlan_combo/` — 76 files
+  (30 C sources, 44 headers), composite `sprd_wlan_combo.o` (29 objects plus
+  `wcn_wlan_compat.c`); `Kconfig`/`Makefile` wired by patch `0010`,
+  fragment enables `CONFIG_UNISOC_WLAN_COMBO=y`, CI checks objects/QEMU
+  registration, Hulk DTS adds `sprd,sc2355-sdio-wifi`.
+- **WCN bridge changes:** `unisoc_wcn_core_{is_attached,is_enabled,
+  attach_generation}()` exported; attach generation increments per session;
+  `unisoc_wcn_boot` populates/depopulates WLAN child and reprobes it after
+  core attach.
+- **Static verification:** arity audit 2918 calls / zero known mismatches;
+  callback type audit 205 assignments / zero mismatches / 20 parser-unknowns
+  manually reviewed; patch `0010` dry-run `PATCH0010_OK`; `git diff --check`
+  clean; no firmware blobs or INIs added.  No Termux kernel compile.
+- **Open blockers:** first CI compile of WLAN WIP; tester 7.1 dmesg/pstore/UART
+  (Q56); WCN SDIO IDs/card scan/function-0/upload/core attach on hardware
+  (Q35/Q41/Q42/Q45); user-supplied firmware/INI; BT/FM/GNSS/modem/camera/GPU
+  runtime stacks remain unimplemented or unverified.
 
 ---
 
@@ -470,6 +488,16 @@ Source (`vendor-kernel-5.15`):
 - **Verified DT properties:** `compatible = "unisoc,modem"`, `syscon0..N` + `syscon-names` (`shutdown`, `deepsleep`, `corereset`, `sysreset`, `dspreset`, `getstatus`, `fshutdown`, `autoshutdown`), `0xff` = invalid/unused offset, `sprd,version = <0x02>`, optional `sprd,decoup`.
 - **File:** `overlay/drivers/misc/unisoc_sipc/unisoc_modem_loader.c` (`CONFIG_UNISOC_MODEM_LOADER`, enabled in the fragment for compile-only).
 - **Safety:** read-only probe (exposes `version` and `status` sysfs attributes only); does **not** reset or power-gate the modem on probe. Still needs DT enablement, register/syscon verification on hardware, and later staged reset/firmware-load logic.
+
+---
+
+## 19. Open SC2355 SDIO WLAN Combo (`wlan_combo/`)
+
+- **Source tree:** `overlay/drivers/net/wireless/unisoc/wlan_combo/` (76 files: 30 C sources + 44 headers; GPL-2.0-only/GPL-2.0 notices preserved).  Composite `sprd_wlan_combo.o` builds `common/` + `sc2355/` objects with `wcn_wlan_compat.c`; `CONFIG_UNISOC_WLAN_COMBO` is bool, depends on `CFG80211 && UNISOC_WCN_CORE`; patch `0010` sources it inside the fork's `WLAN_VENDOR_UNISOC`.
+- **Attachment model:** `sprd_wlan_probe()` returns `-ENODEV` when core is disabled, `-EPROBE_DEFER` when enabled but not yet attached, and calls `sc2355_sdio_probe()` once `unisoc_wcn_core` attaches.  `unisoc_wcn_boot` calls `of_platform_populate()` and reprobes the `sprd,sc2355-sdio-wifi` child after successful core attach; `of_platform_depopulate()` runs on remove.  `start_marlin(MARLIN_WIFI)` maps to attached core state; `stop_marlin()` must not detach the core.  RF INI state is pending per attach session and clears only after `sc2355_download_hw_param()` calls `cali_ini_download_done(MARLIN_WIFI)`.
+- **Chip/transport split:** reads chip ID via `unisoc_wcn_core_readl(0x4083c208)` and maps `0x2355B000..0x2355B003` to AA..AD; PCIe/SIPC/SC2332 branches are compile-only stubs.  Mailbox/SIPC/modem DT nodes remain disabled.
+- **7.1 adaptations:** `wiphy_work` deferred channel-switch notification (never block the RX workqueue on `wiphy_lock`); RTNL then wiphy lock around external add/delete; `dev_close()` before wiphy mutex in teardown; `needs_free_netdev` + static `ndo_set_rx_mode`; scan/sched-scan stop vs result APIs with reqid; vif ref drain before work cancellation; NPI attribute validation; debugfs recursive teardown; `chr.c` explicit 7.1 headers; RTT bounds/locking cleanup (feature still disabled); `CONFIG_UCLAMP_TASK=n` in the fragment.
+- **Verification status:** static audits only so far (arity 2918 calls / zero known mismatches; callbacks 205 assignments / zero mismatches / 20 parser-unknowns manually reviewed); patch 0010 dry-run `PATCH0010_OK`; no first CI compile result or hardware WLAN probe yet.  Needs user-supplied `wcnmodem.bin` + INIs via the extractor.
 
 
 

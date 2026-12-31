@@ -1,7 +1,7 @@
 # Open-source vendor-blob plan (RMX3830 / UMS9230 Hulk)
 
-Date: **2026-12-26**
-Status: **open-source driver work started; no vendor stack works on hardware yet**.
+Date: **2027-01-01**
+Status: **open-source WCN boot/core and WLAN combo code is present; no vendor stack works on hardware yet**.
 
 This document is the public map for replacing the phone's 5.15 Android vendor
 modules with in-tree Linux 7.1 drivers.  It separates what is open source from
@@ -36,16 +36,50 @@ inputs.  The current boot command line already searches
 `/odm/firmware,/vendor/firmware`; a postmarketOS rootfs can install the
 extractor output into `/lib/firmware` instead.
 
+## Status snapshot (2027-01-01)
+
+These are rough engineering estimates, not commitments; `100%` in an
+open-source track means **implemented, built, and verified on C51 hardware**.
+No track has reached that bar yet, and the tester-dependent hardware gates
+dominate every date estimate.
+
+Overall project estimates (same basis as `PROGRESS.md`): **first-boot readiness
+~96%**, **daily-driver readiness ~33%**.  Rough open-source replacement track
+estimates:
+
+| Track | Code/static % | Hardware-verified % | Evidence / gap |
+|---|---:|---:|---|
+| WCN boot + SDIO transport | 55 | 0 | power/reset/FBR/func-0 upload transport and card-scan path exist; slots/upload/function-0 unverified (Q35/Q41/Q42) |
+| WCN service core + open SC2355 SDIO WLAN combo | 35 | 0 | core/mailbox/SIPC grounding compile-green in run `51955856907`; 76-file WLAN combo imported and static-audited for 7.1, first CI compile pending; requires user firmware/INI |
+| BT / FM / GNSS services | 5 | 0 | only guarded GNSS boot upload/start gates exist; no BT HCI/FM/GNSS service stack or userspace |
+| GPU (Panfrost) | 35 | 0 | config + DT node enable only; no GPU_ID probe, OPP/DVFS or runtime validation (Q33/Q44) |
+| Modem / SIPC / Trusty | 15 | 0 | Mailbox R2 + short-message SIPC + read-only modem syscon compile-only; no ring/smem/open-close, Trusty unstarted (Q46) |
+| Camera / ISP | 5 | 0 | blocked on sensor identities and missing vendor userspace (Q34) |
+
+Rough **overall open-source vendor-blob replacement ~25%** (mostly code/static
+work; under 5% hardware-verified).  These percentages are a planning metric,
+not a measured completion score.
+
+Dependency-driven timeline (no calendar promise):
+
+| Phase | Work | Estimate |
+|---|---|---|
+| P0: prove the 7.1 target | CI compile-fix loop for patch `0010` + WLAN combo; tester obtains a 7.1 dmesg/pstore/UART capture (Q56) | hours-to-sessions for CI; waits on tester for hardware log |
+| P1: WCN boot on hardware | validate SDIO IDs/card scan/function-0 upload, then WCN core attach with user-supplied `wcnmodem.bin` + INIs | days-to-weeks, depends on tester logs and firmware availability |
+| P2: Wi-Fi | cfg80211 probe, firmware download, scan/associate, AP/P2P/power checks | weeks after P1; depends on open driver compile/runtime fixes |
+| P3: remaining stacks | BT/FM/GNSS services + userspace, GPU runtime/OPP, modem/SIPC ring/control, camera/ISP | weeks-to-months, blocked in part on Q34/Q46 and missing vendor userspace facts |
+
 ## 2. What is already open source in this repo
 
 | Piece | Where | State |
 |---|---|---|
 | Marlin3 Lite WCN/GNSS boot driver | `overlay/drivers/misc/unisoc_wcn/unisoc_wcn_boot.c` | GPL-2.0-only; clean-room power sequencing, raw image validation, SDIO boot transport with post-power-on card scan, guarded WCN/GNSS upload/start and PUB_INT_EN0 gates; no hardware run yet |
-| Open WCN service core | `overlay/drivers/misc/unisoc_wcn/unisoc_wcn_core.{c,h}` | compact SDIO packet/channel/mbuf core built in with the boot driver; attach after boot succeeds and default-off via `unisoc_wcn_core.enable=0`; compile-wired, not a WLAN/BT/FM stack |
+| Open WCN service core | `overlay/drivers/misc/unisoc_wcn/unisoc_wcn_core.{c,h}` | compact SDIO packet/channel/mbuf core built in with the boot driver; attach after boot succeeds and default-off via `unisoc_wcn_core.enable=0`; exports attach state/session generation and populates/reprobes the WLAN child; compile-green in run `51955856907`, not a BT/FM stack |
+| Open SC2355 SDIO WLAN combo | `overlay/drivers/net/wireless/unisoc/wlan_combo/`, patch `0010` | 76-file GPL tree (30 C files + 44 headers) adapted to 7.1 cfg80211/netlink/locking/lifetime APIs over `unisoc_wcn_core`; Kconfig/fragment/DT/CI wired; static audits pass (2918 calls / 205 callbacks, zero known mismatches) but first CI compile and hardware probe are pending; needs user-supplied firmware/INI |
 | Mailbox R2 + SIPC smsg + modem syscon | `overlay/drivers/mailbox/unisoc/`, `overlay/drivers/misc/unisoc_sipc/`, patch `0009` | compile-wired staged drivers: Mailbox R2 controller, 8-byte short-message SIPC transport, read-only `unisoc,modem` syscon parser; no board DT nodes enabled and no hardware test yet |
 | SDIO-only host fix | `overlay/patches/0008-mmc-sdhci-sprd-no-card-polling-sdio.patch` | clears `MMC_CAP_NEEDS_POLL` when DT has both `no-sd` and `no-mmc`; the WCN driver now calls `mmc_detect_change()` after power-on |
 | Function-0 SDIO access | same WCN driver | uses public `sdio_f0_readb()`/`sdio_f0_writeb()` with `MMC_QUIRK_LENIENT_FN0` on the card; fake `struct sdio_func` removed (Q37) |
-| Board DTS / config fragment | `overlay/arch/arm64/boot/dts/sprd/`, `overlay/arch/arm64/configs/` | `sdio1` and WCN node enabled for the gated readback test; Panfrost GPU node/config enabled |
+| Board DTS / config fragment | `overlay/arch/arm64/boot/dts/sprd/`, `overlay/arch/arm64/configs/` | `sdio1` and WCN node enabled for the gated readback test; `sprd,sc2355-sdio-wifi` child enabled; Panfrost GPU node/config enabled; `CONFIG_UCLAMP_TASK` explicitly disabled for the WLAN driver |
 | Panel, touch, charger, watchdog | `overlay/patches/0001..0007`, `overlay/drivers/` | open kernel drivers/patches exist and compile in CI; still awaiting hardware validation |
 | Firmware metadata + read-only pull + extractor | `firmware/manifest.json`, `scripts/pull-firmware.py`, `scripts/extract-firmware.py` | metadata only; the pull helper reads verified stock paths over `adb` without writing to the phone; the extractor verifies size/hash and builds `/lib/firmware`; no blobs committed |
 | CI and packaging | `.github/workflows/`, `scripts/` | compile-only build on GitHub Actions; tester does all flashing |
@@ -71,21 +105,25 @@ Ordered by dependency.  `Q*` references are the open questions in
    time.  Q32 (GNSS 0x5000 gap/tail), Q36 (PMIC bound registers), Q38
    (`mem_pd_save_bin`, `slp_mgr_reset`) and Q43 (GNSS calibration writeback
    and power-domain close/reopen) remain open.
-3. **Bring in the full WCN service stack.**  The boot driver is deliberately
-   not Wi-Fi/BT/FM yet.  A compact open WCN service core (function-1 packet
-   transport, wake/public IRQ handlers, channel/mbuf API) is built with the
-   boot driver and attaches only after a successful boot handshake, gated by
-   `unisoc_wcn_core.enable=1` (default off).  It is not a WLAN stack: the next
-   step is adapting an open WLAN service driver over that core, with
-   `FLAG_WCN_USER` / `CONFIG_UNISOC_WCN_BSP_USER_VARIANT` defined so a failed
-   loopcheck resets the chip instead of killing the SDIO card until reboot
-   (see `docs/RESEARCH-VENDOR-BLOBS.md`).  E5-7.2 is the closest working 7.x
-   reference, but its WCN core is a different vendor snapshot; a file-by-file
-   merge and C51 hardware testing are required (Q45).
-4. **Wi-Fi/BT/FM userspace plumbing.**  Add `cfg80211`/mac80211 and the WLAN
-   combo driver, BT HCI tty (`CONFIG_BT_HCIUART_SPRD`) and the board ini
-   paths, then test scan/associate, BT probe and FM separately.  Never copy
-   E5 firmware or INIs; use C51's files through the extractor.
+3. **Compile and hardware-probe the WCN service core + WLAN combo.**  The
+   compact open WCN service core (function-1 packet transport, wake/public IRQ
+   handlers, channel/mbuf API) is built with the boot driver and attaches only
+   after a successful boot handshake, gated by `unisoc_wcn_core.enable=1`
+   (default off).  The open SC2355 SDIO WLAN combo driver is now imported over
+   that core (`CONFIG_UNISOC_WLAN_COMBO=y`) and adapted statically to 7.1, but
+   its first CI compile is still pending and it has not probed on hardware.
+   Keep `FLAG_WCN_USER` / `CONFIG_UNISOC_WCN_BSP_USER_VARIANT` behavior in mind
+   so a failed loopcheck resets the chip instead of killing the SDIO card
+   until reboot (see `docs/RESEARCH-VENDOR-BLOBS.md`).  E5-7.2 is the closest
+   working 7.x reference, but its WCN core is a different vendor snapshot; a
+   file-by-file runtime comparison and C51 hardware testing are required
+   (Q45/Q57).  User-supplied `wcnmodem.bin` +
+   `wifi_board_config_hulk.ini` are required through the extractor, never
+   committed to git.
+4. **Wi-Fi/BT/FM userspace plumbing.**  With `cfg80211` built in, bring up
+   the WLAN scans/association and board ini paths first; then add BT HCI tty
+   (`CONFIG_BT_HCIUART_SPRD`) and FM, testing each separately.  Never copy E5
+   firmware or INIs; use C51's files through the extractor.
 5. **Only after 1–4:** test sleep/resume, the PUB_INT slave-IRQ thread and
    GNSS position/fix.  Do not mark Wi-Fi/GNSS "working" from a firmware
    upload alone.
@@ -178,11 +216,18 @@ blob is ever added to git; `.gitignore` excludes `work/` and build output.
 
 ## 6. Immediate next session checklist
 
-1. Wait for CI compile/test of branch `rmx3830/open-wcn` (patch 0008 + WCN
-   function-0 cleanup + card-scan trigger) and package a readback test.
-2. Ask the tester for dmesg showing `SDIO card ... found`, the WCN readback
-   registers, and the `requesting SDIO card scan` line; record results in
-   `docs/DEVICE-FACTS.md` and close Q35/Q37/Q38/Q41/Q42 where evidence allows.
-3. Then implement the next gated stage from hardware evidence rather than
-   guessing: GNSS calibration writeback / power-domain close (Q43) or the
-   first open WLAN/BT core merge, whichever the readback proves ready.
+1. Watch the CI run triggered by the 2027-01-01 push of branch
+   `rmx3830/open-wcn` (canonical/default branch) and fix the first compile
+   errors in patch `0010` + `wlan_combo`; do not claim WLAN support from a
+   static audit.
+2. Ask the tester for a 7.1 dmesg/pstore/UART capture (Q56) showing WCN
+   `SDIO card ... found`, function-0/readback lines and the WCN boot/core
+   attach result; record results in `docs/DEVICE-FACTS.md` and close
+   Q35/Q38/Q41/Q42 where evidence allows.
+3. Collect the owner-side C51 firmware/INI files with the read-only
+   `scripts/pull-firmware.py` and build the `/lib/firmware` overlay with
+   `scripts/extract-firmware.py`; never add blobs to git.
+4. Only after CI is green and WCN attach works on hardware, test WLAN
+   `cfg80211` probe/scan/association and record the exact attempts; then
+   proceed to GNSS calibration writeback/power-domain close (Q43), BT/FM,
+   modem/SIPC and GPU runtime work in dependency order.

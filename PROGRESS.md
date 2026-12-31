@@ -5,7 +5,7 @@ see `AGENTS.md` for the rules.
 
 Status legend: `DONE` · `WIP` · `BLOCKED` · `TODO`
 
-Current date (UTC): **2026-12-26**
+Current date (UTC): **2027-01-01**
 
 ---
 
@@ -53,6 +53,7 @@ line is now `F*`: the pinned `ums9230-mainline/linux` fork plus our overlay.
 | F24 | Boot watchdog keepalive + unit-2 panel DTB | **WIP** | `CONFIG_WATCHDOG`/`CONFIG_SPRD_WATCHDOG` enabled; patch `0006` detects the LK-enabled counter, sets `WDOG_HW_RUNNING`, reloads it and adds a ping op; patch `0007` adds the ChipOne ICNL9916C-INX driver (168 MHz, C51 timing0, vendor init/CABC tables, optional reset, optional i2c4 0x3e power); `ums9230-hulk-icnl9916c.dtb` builds beside `ums9230-hulk.dtb`; static checks green, CI/hardware not run |
 | F25 | Open-source WCN host scan/function-0 cleanup + license/docs | **WIP** | local branch `rmx3830/open-wcn` pushed to `origin`; WCN driver uses public `sdio_f0_readb()`/`sdio_f0_writeb()` with `MMC_QUIRK_LENIENT_FN0` (fake func0 removed, Q37 static), finds the `mmc_host` and calls `mmc_detect_change()` after power-on; patch `0008` clears `MMC_CAP_NEEDS_POLL` on SDIO-only `sdhci-sprd` hosts; root `LICENSE` (GPL-2.0-only), `docs/OPEN-SOURCE-VENDOR-BLOBS.md`, read-only `scripts/pull-firmware.py`; DTB/fdtoverlay/patch/script/static checks pass; CI run `51821173409` green including QEMU virt VM smoke test (driver registered, default-off params); hardware/WCN card scan still untested |
 | F26 | WCN core + Mailbox R2/SIPC/modem compile wiring | **DONE (compile)** | `CONFIG_UNISOC_WCN_CORE` built in with boot driver and gated attach/detach + exports; mailbox R2/SIPC/read-only modem syscon drafts reviewed and compile-wired via patch `0009`, fragment and CI config checks; QEMU smoke checks core object; CI run `51955856907` green at `ca42fa3` (first run `51953700150` caught only the missing `mailbox_controller.h` include in SIPC); hardware/DT validation still pending |
+| F27 | Open SC2355 SDIO WLAN combo over WCN core | **WIP** | imported the 76-file GPL-2.0 `wlan_combo` source tree (30 C files + 44 headers, 29 composite objects plus `wcn_wlan_compat.c`) under `overlay/drivers/net/wireless/unisoc/wlan_combo/`; patch `0010` wires fork `drivers/net/wireless/unisoc/{Kconfig,Makefile}`, fragment enables CFG80211/RFKILL/`CONFIG_UNISOC_WLAN_COMBO`, Hulk DTS adds `sprd,sc2355-sdio-wifi` child, and CI checks config/objects/QEMU registration (`unisoc-wlan-combo`); adapted to 7.1 cfg80211/netlink/locking/lifetime APIs (deferred ch-switch `wiphy_work`, RTNL+wiphy teardown, scan/sched-scan completion, static netdev ops, `CONFIG_UCLAMP_TASK=n`); WCN core exports attach generation/state and populates/reprobes the child; static audits: 2918 calls / 205 callback assignments with zero known mismatches plus 20 parser-unknowns manually reviewed, patch 0010 dry-run `PATCH0010_OK`; **not CI-built or hardware-tested yet**; branch `rmx3830/open-wcn` is now the canonical remote/default branch |
 
 ---
 
@@ -84,8 +85,64 @@ evidence changes.
 | Input (keys/vibrator) | 55 | **WIP** | `gpio-keys` uses the stock HULK mapping (power PMIC EIC1, vol-up EIC4, vol-down AP GPIO124); `sc27xx-vibra` enabled; both compile; no key event or vibration observed |
 | Touch | 35 | **WIP** | live FT8057P on SPI3 (SPI3 controller now enabled), IRQ AP GPIO 144, reset AP GPIO 146 (AP GPIO/pinctrl now enabled); vendor FTS driver ported and build-green on `rmx3830/touch-live-wip`; probe/touch events untested; legacy GPIO shim now resolves the dynamic gpiochip base |
 | Audio | 45 | **WIP** | `audio-thermal-wip` enables the UMS9230 DPCM card, IIS0/IIS1 -> UMS9230 digital + SC2730 PMIC codecs, with stock headphone/speaker/earpiece routes; all compile; no playback and no headset-jack driver |
-| Modem / camera / WiFi / GPU | 17 | **WIP** | The C51's WCN is **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`): live `sprd-marlin3` node uses `sdhci-name = <&sdio1>` with `sprd,sc2355-sdio-wifi` child and live `sdio1` is `sdio_wifi`; `sdio3` is eMMC. The earlier integrated-Marlin/SIPC claim came from the wrong dtbo entry (UIS7863 entry 0) and is retracted. `unisoc_wcn_boot` has the stage-2 SDIO boot transport (FBR sysaddr via public function-0 helpers, func1 upload, reset release, CALI/ready), default-off `gnss_readback`, `gnss_upload`/`gnss_start` and `pub_int_en0` pre-start mask gates; branch `rmx3830/open-wcn` adds card scan via `mmc_detect_change()` after power-on and patch 0008 clears SDIO-only host polling, with `sdio1`/WCN enabled on that test branch; no hardware test yet. Vendor SDIO transport and the `0xf0f0f0f1 -> 0xf0f0f0f2 -> 0xf0f0f0ff` cali/ready handshake are verified against source and firmware; firmware delay/Q40 role are resolved. GNSS firmware literal `0xabf4c` ↔ system `0x40aabf4c` confirms the DRAM window mapping, while zero-gap/tail writes (Q32) still need hardware. Full WCN service stack, Wi-Fi/BT/FM userspace and GNSS calibration/IRQ paths are unported; camera/modem/ISP unstarted; 5.15 GKI modules cannot load on 7.1. See `docs/OPEN-SOURCE-VENDOR-BLOBS.md`. |
+| Modem / camera / WiFi / GPU | 17 | **WIP** | The C51's WCN is **Marlin3 Lite SDIO** (`unisoc,marlin3lite_sdio`): live `sprd-marlin3` node uses `sdhci-name = <&sdio1>` with `sprd,sc2355-sdio-wifi` child and live `sdio1` is `sdio_wifi`; `sdio3` is eMMC. The earlier integrated-Marlin/SIPC claim came from the wrong dtbo entry (UIS7863 entry 0) and is retracted. `unisoc_wcn_boot` has the stage-2 SDIO boot transport (FBR sysaddr via public function-0 helpers, func1 upload, reset release, CALI/ready), default-off `gnss_readback`, `gnss_upload`/`gnss_start` and `pub_int_en0` pre-start mask gates; branch `rmx3830/open-wcn` adds card scan via `mmc_detect_change()` after power-on and patch 0008 clears SDIO-only host polling, with `sdio1`/WCN enabled on that test branch; no hardware test yet. The open `wlan_combo` source tree is now imported over `unisoc_wcn_core` and statically audited for 7.1, but is not yet CI-compiled or hardware-probed (F27). Vendor SDIO transport and the `0xf0f0f0f1 -> 0xf0f0f0f2 -> 0xf0f0f0ff` cali/ready handshake are verified against source and firmware; firmware delay/Q40 role are resolved. GNSS firmware literal `0xabf4c` ↔ system `0x40aabf4c` confirms the DRAM window mapping, while zero-gap/tail writes (Q32) still need hardware. Full WCN service stack, Wi-Fi/BT/FM userspace and GNSS calibration/IRQ paths are unported; camera/modem/ISP unstarted; 5.15 GKI modules cannot load on 7.1. See `docs/OPEN-SOURCE-VENDOR-BLOBS.md`. |
 | Userspace (postmarketOS) | 30 | **WIP** | stock vendor ramdisk runs; eMMC branch adds ext4/f2fs/erofs, loop/dm, SELinux and cgroups; no postmarketOS rootfs yet |
+
+---
+
+## 2027-01-01 — session 48: open SC2355 SDIO WLAN combo checkpoint + branch organization
+
+**State:** Local WLAN/WCN work committed and pushed to `origin/rmx3830/open-wcn`
+(the canonical/default branch after this session); no hardware validation and
+no new CI result yet.  All WLAN code is WIP: 76 files (30 `.c`, 44 `.h`, plus
+`Kconfig`/`Makefile`) under `overlay/drivers/net/wireless/unisoc/wlan_combo/`,
+with `GPL-2.0-only`/`GPL-2.0` SPDX notices preserved.  No firmware blob, INI or
+vendor `.ko` was added.  Local checks: `git diff --check` clean (after
+whitespace cleanup in new files), patch `0010` `git apply --check`
+`PATCH0010_OK` in the staged fork copy, all new files have SPDX tags, and no
+new binary/INI files in the tree.  Not compiled in Termux (no cross toolchain);
+the push triggers GitHub Actions, which has not been observed here.
+
+- **WCN core bridge:** exported `unisoc_wcn_core_is_attached()`,
+  `unisoc_wcn_core_is_enabled()` and `unisoc_wcn_core_attach_generation()`;
+  increment the generation on each successful attach so the WLAN/RF session
+  resets cleanly; populate WLAN child devices from `unisoc_wcn_boot` and
+  depopulate them on remove; reprobe `sprd,sc2355-sdio-wifi` after core
+  attach; extended `wcn_sipc_chn_info`/`union wcn_chn_config` shared ABI.
+- **WLAN integration:** added `CONFIG_UNISOC_WLAN_COMBO` (bool, cfg80211 +
+  WCN core), patch `0010` to source the new Kconfig/Makefile under the fork's
+  existing `WLAN_VENDOR_UNISOC` block, fragment config/CI required-config
+  checks/object checks/QEMU registration marker, and the Hulk DTS WLAN child
+  node.  `wcn_wlan_compat.c` bridges WCN channels/attach state; PCIe/SIPC/
+  SC2332 branches remain compile-only stubs; `CONFIG_UCLAMP_TASK` is
+  explicitly disabled while `sched_setattr()` and the normal compat path stay
+  active.
+- **7.1 adaptations already in the tree:** cfg80211 ops and vendor replies,
+  deferred channel-switch notification via per-vif `wiphy_work` (avoids RX
+  workqueue/wiphy lock deadlock), RTNL+wiphy lock ordering for interface add/
+  delete, `dev_close()` before wiphy mutex in teardown, netdev lifetime via
+  `needs_free_netdev`, scan/scheduled-scan stop/result APIs with reqid, vif
+  ref drain before work cancellation, NPI attribute validation, chr headers,
+  debugfs teardown, and bounds/locking fixes in compiled `rtt.c` even though
+  RTT remains disabled.
+- **Static audits:** arity audit `2918` calls / zero known prototype
+  mismatches; callback type audit `205` assignments / zero mismatches / 20
+  parser-unknowns manually reviewed.  Remaining risk is compile/runtime
+  behavior, not a known API mismatch.
+- **Branch organization:** set `rmx3830/open-wcn` as the canonical GitHub
+  default branch; removed obsolete remote/local branches already fully merged
+  into `open-wcn` (`overlay`, `audio-thermal-wip`, `emmc-wip`, `full-live-wip`,
+  `full-wip`, `pmic-extras`, `re-wcn`, `wdt-icnl9916c-test`); kept unmerged
+  feature snapshots (`charger-live-wip`, `fb-fallback`, `fgu-wip`,
+  `integration`, `panel-ft8057p`, `touch-live-wip`, `usb-wip`) and the legacy
+  `wcn-readback-test` package-release trigger branch.  README,
+  `docs/OPEN-SOURCE-VENDOR-BLOBS.md` and `agy.md` now reflect the active branch
+  and WIP status.
+
+**WIP / next:** watch the triggered CI compile of patch `0010` + WLAN code and
+fix compile errors; then request tester dmesg/pstore/UART for WCN boot/card
+scan/function-0 (Q35/Q41/Q42) and user-supplied firmware/INI via the extractor;
+only after WCN core attach works on hardware test cfg80211 probe/scan/assoc.
 
 ---
 
@@ -2955,6 +3012,7 @@ nothing is journalled before a panic, even though the script had truncated and r
 | Q54 | What watchdog timeout does LK program from miscdata (`timeout-sec` in DT is 12 s, stock also 12 s; observed reset interval not measured from this log) | Watchdog timeout / reset-delay expectations once the driver keeps it alive |
 | Q55 | The device applies Hulk dtbo entry `0x410000` at offset `0x246e03`, size `0x17607` (95,751 B), larger than our 94,965 B extract. All five extracted `id4259840` revisions share the same 63 fixup labels; unknown whether the 95,751 B revision adds child nodes/properties | Residual overlay-compat risk; verify against a fresh `/dtbo` dump if the fixed DTB still logs FDT overlay errors |
 | Q56 | What produced the visual artifact in the tester's photo (7.1 display path: DPU/DSI/panel/backlight, or something earlier), and how far did the 7.1 kernel get? | Step-C LK log confirms the final C images were loaded and started. COM5 at 921600 8N1 got **0 bytes**. The diagnostic vendor_boot started 3×; the last two boots say `Reboot due to sysdump finish`, but pstore stayed empty and `/metadata/pstore-diag` is absent. `sysdumpdb.bin` (10 MiB) was pulled: it has a `dump_report.txt` at 00:42:27 but the decompressed kernel log is a **5.15.211 GrayRavens** Oops, not 7.1. `metadata` is `mmcblk0p55`; a v2 repacker now falls back to that path (local vendor_boot sha `fe031f93…`, not released). Need a TWRP pstore read or v2 retest. Our branch has only the FT8057P-S panel driver while this unit is ICNL9916C INX (Q53), a suspect but not verified |
+| Q57 | Does the imported open SC2355 SDIO WLAN combo build against Linux 7.1 and bind to the attached `unisoc_wcn_core` transport? | F27; static audits (2918 calls, 205 callbacks, zero known mismatches) and patch 0010 dry-run pass, but the first CI compile after import is pending and no hardware probe has run. Requires CI green, WCN boot/SDIO/card-scan validation (Q35/Q41/Q42/Q45), user-supplied `wcnmodem.bin`/`wifi_board_config_hulk.ini` via the extractor, and later cfg80211 probe/scan/assoc testing |
 
 Resolve Q5 (clock rates) and Q8 (reboot cause) with `scripts/collect-device-facts.sh`; Q7
 needs an actual boot of the 7.1 kernel.

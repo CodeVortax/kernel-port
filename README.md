@@ -10,15 +10,17 @@ port is kept as a backup, not as the build target.
 
 ## Progress
 
-**First-boot readiness ~96% · daily driver ~33% · open-source WCN driver started (no hardware-verified blob stack yet).**
+**First-boot readiness ~96% · daily driver ~33% · open-source WCN/WLAN driver work is WIP (no hardware-verified blob stack yet).**
 
 Per-part percentages with evidence and what remains are in
-[`PROGRESS.md`](PROGRESS.md#port-progress-by-area).  CI has produced `Image` +
-both board DTBs; the first-boot `boot.img`/`vendor_boot.img` are packed and
-header-verified.  The open WCN boot driver, watchdog keepalive, pstore v2 and
-unit-2 panel DTB are built per branch, but the current WCN host-scan cleanup is
-local-only pending CI and the tester's kernel console/pstore capture is still
-pending.
+[`PROGRESS.md`](PROGRESS.md#port-progress-by-area); the open-source track
+estimates and dependency-driven timeline are in
+[`docs/OPEN-SOURCE-VENDOR-BLOBS.md`](docs/OPEN-SOURCE-VENDOR-BLOBS.md#status-snapshot-2027-01-01).
+CI has produced `Image` + both board DTBs; the first-boot `boot.img`/`vendor_boot.img`
+are packed and header-verified.  WCN core/mailbox/SIPC grounding is
+compile-green (run `51955856907`), while the imported SC2355 SDIO WLAN combo
+driver is static-audited only and its first CI build is pending after the
+2027-01-01 push; the tester's 7.1 kernel console/pstore capture is still pending.
 
 Open-source policy and the vendor-firmware boundary are documented in
 [`docs/OPEN-SOURCE-VENDOR-BLOBS.md`](docs/OPEN-SOURCE-VENDOR-BLOBS.md):
@@ -40,7 +42,7 @@ is never committed and is pulled/extracted from an owner's phone by
 
 GitHub repos under the account you selected, **CodeVortax**:
 
-- https://github.com/CodeVortax/kernel-port (this repo; active branch `rmx3830/overlay`)
+- https://github.com/CodeVortax/kernel-port (this repo; default/active branch `rmx3830/open-wcn`)
 - https://github.com/CodeVortax/nura-realme-c51 (Nura userspace/packaging skeleton on the stock 5.15 kernel; see its `docs/TODO.md` + `docs/TIMELINE.md`)
 - https://github.com/CodeVortax/uboot-rmx3830 (C51 U-Boot chainload overlay + CI, pinned on `ums9230-mainline/u-boot` @ `c92e1b85`)
 - https://github.com/CodeVortax/android_kernel_realme_ums9230 (fork, default branch `realme/ums9230_v_15.0`)
@@ -53,15 +55,20 @@ Both vendor forks already existed on the account, so they were reused rather tha
 
 | Repo | Branch | Meaning |
 |---|---|---|
-| `kernel-port` | `rmx3830/overlay` | **active meta branch**: overlay DTS, fragment, CI, docs, scripts |
+| `kernel-port` | `rmx3830/open-wcn` | **default/active meta branch**: overlay DTS, fragment, WCN core + open WLAN combo WIP, CI, docs, scripts |
 | `kernel-port` | `master` | initial state only; work never happens directly on it |
+| `kernel-port` | `rmx3830/wcn-readback-test` | legacy package-release trigger (`package-release` workflow only runs on this ref); tip is already merged into `open-wcn` |
+| `kernel-port` | `rmx3830/{charger-live-wip,fb-fallback,fgu-wip,integration,panel-ft8057p,touch-live-wip,usb-wip}` | preserved unmerged feature snapshots (keep until their changes are revalidated and integrated) |
 | `mainline-7.1` | `linux-7.1.y` | pristine tracking branch of upstream stable |
 | `mainline-7.1` | `rmx3830/linux-7.1` | backup of the earlier mainline port at `8cda2bac` |
 | `vendor-kernel-5.15` | `realme/ums9230_v_15.0` | vendor drop at `b5a613a` |
 | `vendor-dt-modules-5.15` | `realme/ums9230_v_15.0` | vendor drop at `090fbf4` |
 
-`realme` and `upstream` remotes have push URLs set to `DISABLE` on purpose — pushes can only
-reach your own forks.
+Obsolete branches already fully merged into `open-wcn` (`overlay`, `audio-thermal-wip`,
+`emmc-wip`, `full-live-wip`, `full-wip`, `pmic-extras`, `re-wcn`, `wdt-icnl9916c-test`)
+were removed on 2027-01-01; their commits remain reachable from `open-wcn`.  `realme` and
+`upstream` remotes have push URLs set to `DISABLE` on purpose — pushes can only reach your
+own forks.
 
 ## Working-tree sizes (sparse state)
 
