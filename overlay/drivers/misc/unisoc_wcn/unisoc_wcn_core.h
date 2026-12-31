@@ -61,9 +61,52 @@ struct mbuf_t {
 	unsigned int seq;
 };
 
+/* SIPC channel configuration (kept for the shared vendor channel ABI). */
+enum wcn_sipc_trans_type {
+	WCN_SIPC_TRANS_SBUF,
+	WCN_SIPC_TRANS_SBLOCK,
+};
+
+struct wcn_sipc_chn_sbuf {
+	u8 bufid;
+	u32 len;
+	u32 bufnum;
+	u32 txbufsize;
+	u32 rxbufsize;
+};
+
+struct wcn_sipc_chn_sblk {
+	u32 txblocknum;
+	u32 txblocksize;
+	u32 rxblocknum;
+	u32 rxblocksize;
+	u32 basemem;
+	u32 alignsize;
+	u32 mapped_smem_base;
+};
+
+struct wcn_sipc_chn_info {
+	u8 dst;
+	u8 channel;
+	int index;
+	enum wcn_sipc_trans_type type;
+	unsigned int flag;
+	unsigned char name[24];
+	union {
+		struct wcn_sipc_chn_sbuf sbuf;
+		struct wcn_sipc_chn_sblk sblk;
+	};
+};
+
+union wcn_chn_config {
+	int channel;
+	struct wcn_sipc_chn_info sipc_ch;
+};
+
 struct mchn_ops_t {
 	enum wcn_hard_intf_type hif_type;
 	int channel;
+	union wcn_chn_config chn_config;
 	int inout; /* 1 = TX side, 0 = RX side */
 	int intr_interval;
 	int buf_size;
@@ -93,6 +136,9 @@ struct bus_puh_t {
 /* Lifecycle, driven by the boot/transport driver once the firmware is up. */
 int unisoc_wcn_core_attach(struct device *dev);
 void unisoc_wcn_core_detach(void);
+bool unisoc_wcn_core_is_attached(void);
+bool unisoc_wcn_core_is_enabled(void);
+u32 unisoc_wcn_core_attach_generation(void);
 
 /* Channel and mbuf API used by the WLAN/BT/GNSS service drivers. */
 int unisoc_wcn_core_register_channel(struct mchn_ops_t *ops);

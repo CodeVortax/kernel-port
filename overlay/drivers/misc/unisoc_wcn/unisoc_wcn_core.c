@@ -115,6 +115,7 @@ struct wcn_core_dev {
 };
 
 static struct wcn_core_dev wcn_core;
+static u32 wcn_core_attach_generation;
 static DEFINE_MUTEX(wcn_core_lifecycle_lock);
 
 static bool wcn_core_is_attached(void)
@@ -660,6 +661,24 @@ static void wcn_core_free_pending_tx(void)
 	spin_unlock_irqrestore(&wcn_core.tx_lock, flags);
 }
 
+bool unisoc_wcn_core_is_attached(void)
+{
+	return wcn_core_is_attached();
+}
+EXPORT_SYMBOL_GPL(unisoc_wcn_core_is_attached);
+
+bool unisoc_wcn_core_is_enabled(void)
+{
+	return READ_ONCE(enable);
+}
+EXPORT_SYMBOL_GPL(unisoc_wcn_core_is_enabled);
+
+u32 unisoc_wcn_core_attach_generation(void)
+{
+	return READ_ONCE(wcn_core_attach_generation);
+}
+EXPORT_SYMBOL_GPL(unisoc_wcn_core_attach_generation);
+
 int unisoc_wcn_core_attach(struct device *dev)
 {
 	u8 val = 0;
@@ -733,6 +752,9 @@ int unisoc_wcn_core_attach(struct device *dev)
 		goto err_out;
 	}
 
+	/* A new attachment starts a new firmware/service session. */
+	WRITE_ONCE(wcn_core_attach_generation,
+		   READ_ONCE(wcn_core_attach_generation) + 1);
 	wcn_core.attached = true;
 
 	ret = request_irq(wcn_core.wake_irq, wcn_wake_isr,

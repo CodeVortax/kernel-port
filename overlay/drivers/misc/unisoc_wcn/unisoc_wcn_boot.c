@@ -1670,8 +1670,29 @@ static void unisoc_wcn_boot_work(struct work_struct *work)
 #if IS_ENABLED(CONFIG_UNISOC_WCN_CORE)
 	if (!ret) {
 		ret = unisoc_wcn_core_attach(wcn->dev);
-		if (ret)
+		if (ret) {
 			dev_warn(wcn->dev, "WCN core attach failed: %d\n", ret);
+		} else {
+			struct device_node *child = NULL;
+			struct platform_device *wlan_pdev;
+
+			/*
+			 * The WLAN child deferred its probe until the core
+			 * attached.  Kick it now that the transport is ready.
+			 */
+			for_each_child_of_node(wcn->dev->of_node, child) {
+				if (!of_device_is_compatible(child,
+							     "sprd,sc2355-sdio-wifi"))
+					continue;
+				wlan_pdev = of_find_device_by_node(child);
+				if (wlan_pdev) {
+					device_reprobe(&wlan_pdev->dev);
+					put_device(&wlan_pdev->dev);
+				}
+				break;
+			}
+			of_node_put(child);
+		}
 	}
 #endif
 }
@@ -2049,6 +2070,11 @@ static int unisoc_wcn_probe(struct platform_device *pdev)
 		sdio_transport, auto_power, pub_int_en0, gnss_upload,
 		gnss_start, upload_firmware, start_core);
 
+	/* The WLAN service driver is a child platform device. */
+	ret = of_platform_populate(np, NULL, NULL, dev);
+	if (ret)
+		dev_warn(dev, "failed to populate WCN child devices: %d\n", ret);
+
 	/* Publish g_wcn before scanning so an immediate SDIO probe can bind. */
 	if (scan_after_power) {
 		wcn->scan_retries = 0;
@@ -2066,6 +2092,7 @@ static void unisoc_wcn_remove(struct platform_device *pdev)
 	WRITE_ONCE(g_wcn, NULL);
 	cancel_work_sync(&wcn->boot_work);
 	cancel_delayed_work_sync(&wcn->scan_work);
+	of_platform_depopulate(&pdev->dev);
 	if (wcn->mmc_host) {
 		put_device(&wcn->mmc_host->class_dev);
 		wcn->mmc_host = NULL;
